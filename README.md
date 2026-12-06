@@ -5,29 +5,33 @@
 Comics written as code. A zero-dependency TypeScript library that turns a short,
 screenplay-like `.panel` script into a finished SVG comic strip.
 
-![Sunday Scaries](docs/img/sunday-scaries.png)
+![Absolutely Right](docs/img/absolutely-right.png)
 
 ```
-title: Sunday Scaries
+title: Absolutely Right
 
-character mia: short, round glasses, messy bun, palette teal
+character amara: tall, skin deep, afro, palette red
 character rex: tall, scruffy beard, hoodie, palette mustard
 
-panel wide: park bench, dusk
-  mia (sitting, slumped, tired 0.8): "Another Monday."
-  rex (sitting, pointing at mia, smug): "It's Sunday."
+panel wide: office
+  amara (standing, pointing at rex, annoyed): "Your fix broke the build."
+  rex (sitting, joyful): "You're absolutely right! Great catch!"
 
-panel close-up: mia (horrified 0.6, amused 0.4)
+panel wide: office
+  amara (standing, arms crossed, worried 0.5, annoyed 0.5): "Wait. It was my commit."
+  rex (sitting, arms raised, joyful): "You're absolutely right! Great catch!"
 
-panel medium: park bench, dusk
-  mia (standing, arms raised, joyful): "I GET A WHOLE EXTRA DAY?!"
-  caption: "Reader, she did not."
+panel close-up: amara (annoyed 0.6, worried 0.4): "Rex... are you a chatbot?"
+
+panel close-up: rex (joyful): "You're absolutely right!"
 ```
 
 You write who is there, what they say and how they feel. Panelscript works out the
 rest: staging, seating, who faces whom, camera framing, balloon placement and tails.
 
-![All Green](docs/img/all-green.png)
+![Who's Working](docs/img/whos-working.png)
+
+More scripts in [`examples/`](examples/).
 
 ## What's in it
 
