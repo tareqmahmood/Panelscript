@@ -1,0 +1,54 @@
+# Panelscript
+
+Comics written as code: a zero-dependency TypeScript library that turns a short screenplay-like
+`.panel` script into a finished SVG comic strip. Built so Claude can write scripts, invent
+characters and props, and check its own output.
+Tagline: **"Claude does the pencils. Panelscript inks and letters."**
+
+## Architecture
+- `src/script/` parser: script text -> scene AST, errors with line:col + suggested fix
+- `src/pencils/` rigs (named joints), composable poses, parametric faces, character specs, layout, camera
+- `src/inker/` house-style filter for ANY SVG (built-in or Claude-drawn props): restroke, seeded wobble, palette snap, halftone
+- `src/letterer/` balloons (speech/thought/whisper/shout), captions, SFX, tails to mouth anchors, never over faces
+- `src/render/` composes panels into an SVG strip; PNG export dev-only
+
+## Art style
+A library of styles as data (`docs/design/data-model.md` §1); scripts may `extend` them. Default:
+**hybrid** (loose ink + dots): seeded-wobble brush line, black ink on warm paper, one spot colour per
+character, Ben-Day dots for shading/sky, dot eyes. Built-ins: hybrid, loose, retro, bold, clean.
+Characters turn: 8 named views + head turn (§5). Non-humans are in v1 (later milestone).
+
+## Render -> look -> fix
+After any visual change: `npm run render`, look at the PNGs, check balloons don't cover faces,
+tails point at the speaker, poses read naturally, props match the house style, nothing clipped.
+Fix and re-render before calling it done. Update snapshots only after visually confirming.
+
+## Security rules (strict)
+- **Zero runtime dependencies.** The published package depends on nothing.
+- **Never add a dependency, dev or runtime, without asking me first.** Explain what it is, why it's needed, and the alternative without it.
+- Approved dev dependencies: `typescript`, `esbuild`. Use Node's built-in `node:test` and `node:assert` for tests. PNG rendering for the review loop: `@resvg/resvg-js` (dev only, ask before adding).
+- `.npmrc` must contain `ignore-scripts=true`. Do not remove it.
+- `.npmrc` must contain `min-release-age=60` (rolling 60-day age cap). Do not remove or lower it.
+- `@resvg/resvg-js` approved 2026-12-06 (dev only). No `@types/node`: use `types/node-min.d.ts`.
+- Pin exact versions (`save-exact=true`), commit `package-lock.json`, install with `npm ci`.
+- Never run `npx` on packages that aren't already in the lockfile.
+- Publishing happens only from GitHub Actions with npm trusted publishing and `--provenance`. Never publish from a local machine.
+
+## Commands
+```
+npm ci              install (scripts disabled)
+npm run build       bundle with esbuild
+npm test            unit + snapshot tests
+npm run render      render examples/*.panel to SVG and PNG
+npm run dev         serve the playground locally
+```
+Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all randomness from a seeded PRNG.
+
+## Status
+- M1 done: default style hybrid; styles are a library. Study in `studies/` (Python, throwaway).
+- M2 in progress: style schema + Inker (`src/inker`), rig/views/faces/hair (`src/pencils`), turnaround sheet.
+- Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
+  `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npx --no-install tsc --noEmit -p .`
+- Design: `docs/design/data-model.md`. Background research: `docs/research/` (not a benchmark).
+
+Full brief and milestones: Instructions.md

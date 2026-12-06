@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "ask": ["Bash(npm install:*)", "Bash(npm i:*)", "Bash(npx:*)", "Bash(npm publish:*)"]
+  }
+}

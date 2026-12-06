@@ -1,0 +1,22 @@
+{
+  "name": "panelscript",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Comics written as code. Claude does the pencils. Panelscript inks and letters.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/panelscript.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
+    "render": "node scripts/render.ts"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
