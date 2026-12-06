@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "strict": true,
+    "noUncheckedIndexedAccess": true, "noEmit": true, "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true, "lib": ["ES2022"], "types": [], "skipLibCheck": true
+  },
+  "files": ["demo-gif.ts", "cdp.ts", "gif.ts", "png.ts", "inspect.ts", "chrome-check.ts", "gif.test.ts", "node-extra.d.ts",
+    "/users/tareq/Panelscript/types/node-min.d.ts"]
+}
