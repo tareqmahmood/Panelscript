@@ -159,6 +159,8 @@ export interface Panel {
 export interface Script {
   title?: Token;
   style?: Token;
+  /** `format: vertical`: the output layout (strip, vertical, square, carousel, story). */
+  format?: Token;
   use: Token[];
   styles: StyleBlock[];
   poses: PoseBlock[];

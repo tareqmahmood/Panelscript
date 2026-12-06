@@ -2,15 +2,16 @@
 /**
  * The `panelscript` command (bin/panelscript.js, built by scripts/build.ts). Zero dependencies.
  *
- *   panelscript render strip.panel [-o out.svg] [--style retro] [--width 1200]
+ *   panelscript render strip.panel [-o out.svg] [--style retro] [--width 1200] [--format vertical]
  *   panelscript check strip.panel
  *
  * Diagnostics print as `file:line:col severity CODE: message (fix: ...)`; render warnings (things
  * the engine skipped) as `file: warning message`. Exits 1 when the script has errors.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { renderScript } from './index.ts';
-import type { Diagnostic } from './index.ts';
+import { FORMATS, renderScript } from './index.ts';
+import type { Diagnostic, Format } from './index.ts';
+import { didYouMean } from './script/diag.ts';
 
 declare const __VERSION__: string;
 const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
@@ -18,8 +19,10 @@ const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : 'dev';
 const USAGE = `panelscript ${VERSION}: comics written as code
 
 Usage:
-  panelscript render <file.panel> [-o out.svg] [--style <id>] [--width <px>]
+  panelscript render <file.panel> [-o out.svg] [--style <id>] [--width <px>] [--format <f>]
       Render the script to SVG (default: <file>.svg next to the script) and print diagnostics.
+      --format: ${FORMATS.join(', ')} (overrides the script's format: line). A carousel
+      writes one file per slide: out-1.svg, out-2.svg, ...
   panelscript check <file.panel> [--style <id>]
       Print diagnostics and render warnings only; write nothing.
 
@@ -32,6 +35,7 @@ interface Args {
   out?: string;
   style?: string;
   width?: number;
+  format?: Format;
 }
 
 function fail(msg: string): never {
@@ -60,6 +64,11 @@ function parseArgs(argv: string[]): Args {
     };
     if (t === '-o' || t === '--out') a.out = value();
     else if (t === '--style') a.style = value();
+    else if (t === '--format') {
+      const f = value();
+      if (!(FORMATS as readonly string[]).includes(f)) fail(`unknown format '${f}': ${didYouMean(f, FORMATS)}`);
+      a.format = f as Format;
+    }
     else if (t === '--width') {
       const w = Number(value());
       if (!Number.isFinite(w) || w < 320 || w > 4000) fail('--width takes a number of pixels, 320 to 4000');
@@ -86,8 +95,9 @@ function main(argv: string[]): number {
     console.error(`panelscript: can't read '${a.file}'`);
     return 2;
   }
-  const opts: { style?: string; width?: number } = {};
+  const opts: { style?: string; width?: number; format?: Format } = {};
   if (a.style !== undefined) opts.style = a.style;
+  if (a.format !== undefined) opts.format = a.format;
   if (a.width !== undefined) opts.width = a.width;
   let r: ReturnType<typeof renderScript>;
   try {
@@ -107,9 +117,21 @@ function main(argv: string[]): number {
   }
   if (a.cmd === 'render') {
     const out = a.out ?? a.file.replace(/\.panel$/i, '') + '.svg';
-    writeFileSync(out, r.svg);
-    const panels = (r.svg.match(/<svg x="/g) ?? []).length;
-    console.error(`wrote ${out} (${panels} panel${panels === 1 ? '' : 's'}, ${Math.round(r.svg.length / 1024)} KB, ${warnings} warning${warnings === 1 ? '' : 's'})`);
+    const w = `${warnings} warning${warnings === 1 ? '' : 's'}`;
+    if (r.format === 'carousel') {
+      // one file per slide: out-1.svg, out-2.svg, ...
+      const stem = out.replace(/\.svg$/i, '');
+      const names = r.svgs.map((svg, i) => {
+        const name = `${stem}-${i + 1}.svg`;
+        writeFileSync(name, svg);
+        return name;
+      });
+      console.error(`wrote ${names.join(', ')} (carousel, ${names.length} slide${names.length === 1 ? '' : 's'}, ${w})`);
+    } else {
+      writeFileSync(out, r.svg);
+      const panels = (r.svg.match(/<svg x="/g) ?? []).length;
+      console.error(`wrote ${out} (${r.format === 'strip' ? '' : `${r.format}, `}${panels} panel${panels === 1 ? '' : 's'}, ${Math.round(r.svg.length / 1024)} KB, ${w})`);
+    }
   } else console.error(`${a.file}: ok, ${warnings} warning${warnings === 1 ? '' : 's'}`);
   return 0;
 }

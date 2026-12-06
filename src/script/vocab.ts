@@ -12,9 +12,16 @@ import { PALETTE_ROLES } from '../inker/style-types.ts';
 import { BUILTIN_PROP_NAMES } from '../props/library.ts';
 import type { PoseLayer, ShotAngle, ShotSize } from './ast.ts';
 
-export const KEYWORDS = ['title', 'style', 'use', 'character', 'pose', 'emotion', 'prop', 'panel'] as const;
+export const KEYWORDS = ['title', 'style', 'format', 'use', 'character', 'pose', 'emotion', 'prop', 'panel'] as const;
 /** Ids a character may not take, because panel lines start with them. */
 export const RESERVED = new Set<string>([...KEYWORDS, 'caption', 'sfx']);
+
+/**
+ * Output formats (`format: vertical`): the classic horizontal strip and four social-media layouts.
+ * The renderer owns the geometry (src/render/formats.ts); the parser only checks the name.
+ */
+export const FORMATS = ['strip', 'vertical', 'square', 'carousel', 'story'] as const;
+export type FormatName = (typeof FORMATS)[number];
 
 export const SHOT_SIZES: readonly ShotSize[] = ['wide', 'medium', 'close-up', 'extreme close-up'];
 export const SHOT_ANGLES: readonly ShotAngle[] = ['low angle', 'high angle'];

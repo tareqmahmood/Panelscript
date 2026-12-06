@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { renderScript } from '../src/index.ts';
+import type { Format } from '../src/index.ts';
 import { allStrips, readStrip } from './strips.ts';
 
 const DIR = 'test/snapshots';
@@ -37,9 +38,30 @@ for (const f of examples) {
   });
 }
 
+// Social formats: a few strips, hashed per format (`name.vertical.sha256`). A carousel hashes all
+// its slides in order. Look at `npm run render -- <name> --format <f>` before updating.
+const FORMAT_SNAPSHOTS: [string, Format][] = [
+  ['absolutely-right', 'vertical'],
+  ['whos-working', 'vertical'],
+  ['naming-things', 'carousel'],
+];
+for (const [name, format] of FORMAT_SNAPSHOTS) {
+  test(`snapshot: ${name} (${format})`, () => {
+    const hash = sha(renderScript(readStrip(name), { format }).svgs.join('\n<!-- slide -->\n'));
+    const file = `${DIR}/${name}.${format}.sha256`;
+    if (update) {
+      writeFileSync(file, `${hash}\n`);
+      return;
+    }
+    assert.ok(existsSync(file), `${file} is missing. Run \`npm run render -- ${name} --format ${format}\`, look at the PNGs, then \`npm run test:update\`.`);
+    assert.equal(hash, readFileSync(file, 'utf8').trim(),
+      `${name} (${format}): the rendered SVG changed. Run \`npm run render -- ${name} --format ${format}\`, look at out/examples/${name}-${format}*.png; if it looks right, run \`npm run test:update\`.`);
+  });
+}
+
 test('snapshots: no stale snapshot files for deleted examples', () => {
   if (update || !existsSync(DIR)) return;
-  const names = new Set(examples.map((f) => f.replace(/\.panel$/, '')));
+  const names = new Set([...examples.map((f) => f.replace(/\.panel$/, '')), ...FORMAT_SNAPSHOTS.map(([n, f]) => `${n}.${f}`)]);
   const stale = readdirSync(DIR).filter((f) => f.endsWith('.sha256') && !names.has(f.replace(/\.sha256$/, '')));
   assert.deepEqual(stale, [], `remove stale snapshots: ${stale.join(', ')}`);
 });

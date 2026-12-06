@@ -26,10 +26,16 @@ header.site .tagline { margin: 0; color: var(--muted); flex: 1 1 auto; }
 header.site nav a { font-weight: 600; }
 
 .workspace {
-  /* One column everywhere: the strip first (it is wide), the script under it. */
+  /* Desktop: the script on the left, the strip on the right (sticky). The DOM order is strip
+     first, so narrow screens (and screen readers) get the strip, then the script. */
   display: grid; gap: 1rem; padding: 1rem 1.25rem;
-  grid-template-columns: 1fr; max-width: 1240px; margin: 0 auto;
+  grid-template-columns: minmax(300px, 2fr) 3fr;
+  align-items: start;
 }
+.editor-pane { grid-column: 1; grid-row: 1; }
+.output-pane { grid-column: 2; grid-row: 1; position: sticky; top: 0.75rem; }
+/* tall formats (vertical, story) scroll inside the sticky pane */
+.output-pane .strip-box { max-height: calc(100vh - 5rem); overflow: auto; }
 .pane { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2.25rem; }
@@ -47,7 +53,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visi
 }
 
 textarea {
-  width: 100%; height: 22rem; min-height: 14rem; resize: vertical;
+  width: 100%; height: 62vh; min-height: 18rem; resize: vertical;
   font: 13.5px/1.55 var(--mono); tab-size: 2;
   color: var(--ink); background: #fff; border: 1.5px solid var(--ink); border-radius: 6px;
   padding: 0.75rem; white-space: pre; overflow: auto;
@@ -72,6 +78,10 @@ textarea {
 .strip-box { background: #fff; border: 1.5px solid var(--rule); border-radius: 6px; padding: 0.5rem; transition: opacity 0.15s; }
 .strip-box.stale { opacity: 0.45; }
 .strip-box img { display: block; width: 100%; height: auto; }
+.strip-box img[hidden], .slides[hidden] { display: none; }
+/* carousel: the slides in a row, scrolled sideways */
+.slides { display: flex; gap: 0.5rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 0.25rem; }
+.slides img { flex: none; width: auto; height: min(62vh, 30rem); scroll-snap-align: start; border: 1px solid var(--rule); }
 
 .examples { padding: 0.5rem 1.25rem 1rem; border-top: 1px solid var(--rule); }
 .examples h2 { font-size: 1.1rem; margin: 0.75rem 0; }
@@ -92,7 +102,11 @@ footer.site p { margin: 0; max-width: 60rem; }
 .noscript { padding: 1rem 1.25rem; }
 
 @media (max-width: 860px) {
-  .workspace { padding: 0.75rem; }
+  .workspace { grid-template-columns: 1fr; padding: 0.75rem; }
+  .editor-pane, .output-pane { grid-column: 1; grid-row: auto; }
+  .output-pane { position: static; }
+  .output-pane .strip-box { max-height: none; overflow: visible; }
+  .slides img { height: auto; width: 78vw; }
   header.site, .examples, footer.site { padding-left: 0.75rem; padding-right: 0.75rem; }
   textarea { height: 45vh; max-height: 28rem; min-height: 14rem; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

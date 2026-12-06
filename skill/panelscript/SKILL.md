@@ -42,7 +42,21 @@ comment (outside quotes; `#f3ead8` hex colours are fine). Text goes in straight 
 ## 2. Syntax
 
 **Header** (before characters and panels): `title: <text>` (drawn above the strip),
-`style: <id>`, `use: <pack>, <pack>`.
+`style: <id>`, `format: <layout>`, `use: <pack>, <pack>`.
+
+**Formats** (`format: vertical`; the default is `strip`). Pick one when the user says where the
+comic will be posted:
+| format | output | for |
+|---|---|---|
+| `strip` | one row of panels, 1200 wide | blogs, READMEs, desktop |
+| `vertical` | one column of 4:5 panels, 1080 wide, title on top | scroll feeds, LinkedIn, webtoon-style reading |
+| `square` | a grid in 1080 x 1080 (2 x 2 for four panels) | X and Instagram feed posts |
+| `carousel` | one 1080 x 1350 slide per panel, after a title card | Instagram and LinkedIn carousels |
+| `story` | 1080 x 1920, the top and bottom 250 px left empty for the app's UI | Instagram/TikTok stories |
+
+The camera and balloons adapt to each format's panel shape. Square and story (four or more
+panels) have small panels: keep those balloons to about 8 words, and prefer `medium` over `wide`
+for two speakers.
 
 **Characters.** `character <id>: <comma-separated words>`. Ids are lowercase words with `-`.
 - People: height, body shape, skin, hair (+ colour), face, head covering, clothes and
@@ -223,18 +237,22 @@ already inside the Panelscript repo, use it instead of `~/.panelscript`.
 node ~/.panelscript/bin/panelscript.js check strip.panel                # diagnostics only
 node ~/.panelscript/bin/panelscript.js render strip.panel -o strip.svg  # SVG + diagnostics
 node ~/.panelscript/bin/panelscript.js render strip.panel --style retro
+node ~/.panelscript/bin/panelscript.js render strip.panel --format vertical  # overrides format:
+node ~/.panelscript/bin/panelscript.js render strip.panel --format carousel  # strip-1.svg, strip-2.svg, ...
 node ~/.panelscript/scripts/render.ts strip.svg                         # -> strip.png, to look at
 ```
 The PNG step needs Node 22.18 or later. Write the user's `.panel` and image files in their
 working folder, not in `~/.panelscript`.
 
 `--width <px>` (or `width` in the API) only scales the picture: the strip is always laid out at
-1200 and the SVG is scaled, so every width shows the same layout, balloons and tails.
+1200 (the social formats at their own base size, 1080 px out) and the SVG is scaled, so every
+width shows the same layout, balloons and tails. For a carousel, look at every slide.
 
 Or use the API:
 ```ts
 import { renderScript } from '/home/you/.panelscript/dist/panelscript.js';   // absolute path; ~ doesn't work in imports
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
+const { svgs } = renderScript(text, { format: 'carousel' });   // one SVG per slide; svg is a contact sheet
 ```
 
 **Read the diagnostics.** Each one is

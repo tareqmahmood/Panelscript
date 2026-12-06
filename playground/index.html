@@ -25,11 +25,15 @@
       <div class="actions">
         <button type="button" id="download-svg" disabled>Download SVG</button>
         <button type="button" id="download-png" disabled>Download PNG</button>
+        <button type="button" id="save-script" title="Download the script as a .panel file">Save script</button>
+        <button type="button" id="open-script" title="Load a .panel or .txt file into the editor">Open…</button>
+        <input type="file" id="open-file" accept=".panel,.txt,text/plain" hidden>
         <button type="button" id="copy-link">Copy link</button>
       </div>
     </div>
     <div id="strip-box" class="strip-box">
       <img id="strip" alt="Rendered comic strip">
+      <div id="slides" class="slides" role="list" aria-label="Carousel slides" hidden></div>
     </div>
   </section>
   <section class="pane editor-pane" aria-label="Script">
@@ -38,6 +42,11 @@
       <div class="actions">
         <label class="style-pick">Style
           <select id="style">
+            <option value="">from script</option>
+          </select>
+        </label>
+        <label class="style-pick">Format
+          <select id="format">
             <option value="">from script</option>
           </select>
         </label>

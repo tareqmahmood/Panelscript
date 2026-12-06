@@ -76,6 +76,22 @@ A place and a time of day (`kitchen, night`); the set, sky and light follow.
 
 ![Six settings](docs/img/settings.png)
 
+### Formats
+<img src="docs/img/format-vertical.png" width="360" align="right" alt="Absolutely Right in the vertical format: four 4:5 panels in one column">
+
+One script, laid out for where it's posted: `format: vertical` in the script, or
+`--format` / `{ format }`.
+
+- `strip` – one row, 1200 wide (the default)
+- `vertical` – one column of 4:5 panels, 1080 wide: feeds, LinkedIn, webtoon-style scrolling
+- `square` – a grid in 1080 × 1080: X and Instagram posts
+- `carousel` – one 1080 × 1350 slide per panel, after a title card (`renderScript` returns `svgs`)
+- `story` – 1080 × 1920, with the top and bottom 250 px kept clear for the app's UI
+
+The camera and the balloons adapt to each panel's shape.
+
+<br clear="right">
+
 `npm run readme:images` regenerates these.
 
 ## Try it
@@ -118,6 +134,7 @@ Zero runtime dependencies; runs in browsers and Node 20+. The CLI:
 ```
 node bin/panelscript.js render strip.panel -o strip.svg [--style retro]   # write the SVG
 node bin/panelscript.js check strip.panel                                 # diagnostics only
+node bin/panelscript.js render strip.panel --format carousel              # strip-1.svg, strip-2.svg, ...
 ```
 
 Diagnostics print as `file:line:col severity CODE: message (fix: ...)`, and the exit code is 1 when

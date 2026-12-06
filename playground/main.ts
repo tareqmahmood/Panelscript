@@ -3,8 +3,9 @@
 // in the page, whatever a script's props contain.
 // Rendering is explicit (Render button or Ctrl/Cmd+Enter; also on load, gallery click and style
 // change): a render takes ~100 ms, so typing does no rendering work at all.
-import { renderScript, builtinStyles } from '../src/index.ts';
-import type { Diagnostic } from '../src/index.ts';
+// A carousel shows its slides in a row and downloads them as separate files.
+import { FORMATS, renderScript, builtinStyles } from '../src/index.ts';
+import type { Diagnostic, Format } from '../src/index.ts';
 import { decodeScript, encodeScript } from './share.ts';
 
 interface Example { name: string; title: string; text: string }
@@ -21,6 +22,8 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const editor = $<HTMLTextAreaElement>('script');
 const styleSel = $<HTMLSelectElement>('style');
+const formatSel = $<HTMLSelectElement>('format');
+const slidesBox = $<HTMLDivElement>('slides');
 const diagList = $<HTMLUListElement>('diagnostics');
 const status = $<HTMLParagraphElement>('status');
 const stripImg = $<HTMLImageElement>('strip');
@@ -30,15 +33,21 @@ const btnSvg = $<HTMLButtonElement>('download-svg');
 const btnPng = $<HTMLButtonElement>('download-png');
 const btnLink = $<HTMLButtonElement>('copy-link');
 const btnRender = $<HTMLButtonElement>('render');
+const btnSave = $<HTMLButtonElement>('save-script');
+const btnOpen = $<HTMLButtonElement>('open-script');
+const fileInput = $<HTMLInputElement>('open-file');
 
 let lastSvg = '';
+/** The images to download: carousel slides, otherwise just the strip. */
+let lastSvgs: string[] = [];
+let slideUrls: string[] = [];
 let lastTitle = 'panelscript';
 let stripUrl = '';
 let hashSeq = 0;
 let renderSeq = 0;
 let busy = false;
 /** What the strip and the diagnostics currently show: the text and style of the last render. */
-let rendered: { text: string; style: string } | null = null;
+let rendered: { text: string; style: string; format: string } | null = null;
 let statusText = '';
 
 if (/Mac|iPhone|iPad/.test(navigator.platform)) $('render-key').textContent = '\u2318 Enter';
@@ -50,6 +59,15 @@ for (const name of Object.keys(builtinStyles)) {
   o.textContent = name;
   styleSel.append(o);
 }
+
+// ---------- formats ----------
+for (const name of FORMATS) {
+  const o = document.createElement('option');
+  o.value = name;
+  o.textContent = name;
+  formatSel.append(o);
+}
+const isFormat = (v: string): v is Format => (FORMATS as readonly string[]).includes(v);
 
 // ---------- render ----------
 const titleOf = (text: string): string => {
@@ -75,6 +93,31 @@ async function showSvg(svg: string, seq: number): Promise<boolean> {
   stripImg.src = url;
   if (stripUrl) URL.revokeObjectURL(stripUrl);
   stripUrl = url;
+  stripImg.hidden = false;
+  slidesBox.hidden = true;
+  return true;
+}
+
+/** Show carousel slides in a row, once they have all decoded. */
+async function showSlides(svgs: string[], seq: number): Promise<boolean> {
+  const urls = svgs.map((svg) => URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
+  const imgs = urls.map((url, i) => {
+    const img = new Image();
+    img.src = url;
+    img.alt = `Slide ${i + 1} of ${urls.length}`;
+    img.setAttribute('role', 'listitem');
+    return img;
+  });
+  await Promise.all(imgs.map((img) => img.decode().catch(() => undefined)));
+  if (seq !== renderSeq) {
+    for (const u of urls) URL.revokeObjectURL(u);
+    return false;
+  }
+  slidesBox.replaceChildren(...imgs);
+  for (const u of slideUrls) URL.revokeObjectURL(u);
+  slideUrls = urls;
+  slidesBox.hidden = false;
+  stripImg.hidden = true;
   return true;
 }
 
@@ -87,7 +130,7 @@ function setStatus(text: string): void {
 
 /** Mark the strip as out of date while the editor differs from what was last rendered. */
 function refreshEdited(): void {
-  const edited = !busy && !!rendered && (rendered.text !== editor.value || rendered.style !== styleSel.value);
+  const edited = !busy && !!rendered && (rendered.text !== editor.value || rendered.style !== styleSel.value || rendered.format !== formatSel.value);
   stripBox.classList.toggle('edited', edited);
   status.classList.toggle('edited', edited);
   status.textContent = edited ? 'Edited: press Render to update' : statusText;
@@ -103,28 +146,32 @@ async function render(): Promise<void> {
   if (seq !== renderSeq) return;
   const text = editor.value;
   const style = styleSel.value;
+  const fmt = formatSel.value;
   const t0 = performance.now();
   let svg = '';
+  let svgs: string[] = [];
+  let format: Format = 'strip';
   let diagnostics: Diagnostic[] = [];
   let warnings: string[] = [];
   try {
-    ({ svg, diagnostics, warnings } = renderScript(text, { style: style || undefined }));
+    ({ svg, svgs, format, diagnostics, warnings } = renderScript(text, { style: style || undefined, format: isFormat(fmt) ? fmt : undefined }));
   } catch (e) {
     warnings = [`internal error: ${e instanceof Error ? e.message : String(e)}`];
     diagnostics = [{ severity: 'error', line: 1, col: 1, endCol: 1, code: 'internal', message: 'The renderer crashed on this script. Please report it.' }];
   }
   const ms = Math.round(performance.now() - t0);
-  rendered = { text, style };
+  rendered = { text, style, format: fmt };
   showDiagnostics(diagnostics, warnings);
   void updateHash(text);
   const errors = diagnostics.filter((d) => d.severity === 'error').length;
   let msg: string;
   if (!errors && svg) {
     lastSvg = svg;
+    lastSvgs = format === 'carousel' ? svgs : [svg];
     lastTitle = titleOf(text);
-    if (!(await showSvg(svg, seq))) return;
+    if (!(await (format === 'carousel' ? showSlides(svgs, seq) : showSvg(svg, seq)))) return;
     stripBox.classList.remove('stale');
-    msg = `Rendered in ${ms} ms`;
+    msg = `Rendered in ${ms} ms${format === 'carousel' ? `: ${svgs.length} slides` : ''}`;
   } else if (!lastSvg && svg) {
     // No good render yet (e.g. a broken shared link): show the library's error sheet.
     if (!(await showSvg(svg, seq))) return;
@@ -143,7 +190,7 @@ async function render(): Promise<void> {
 
 /** Render unless the strip already shows the editor's text and style. */
 async function renderIfEdited(): Promise<void> {
-  if (!rendered || rendered.text !== editor.value || rendered.style !== styleSel.value) await render();
+  if (!rendered || rendered.text !== editor.value || rendered.style !== styleSel.value || rendered.format !== formatSel.value) await render();
 }
 
 function showDiagnostics(diags: Diagnostic[], warnings: string[]): void {
@@ -198,7 +245,8 @@ async function updateHash(text: string): Promise<void> {
   const seq = ++hashSeq;
   const enc = await encodeScript(text);
   if (seq !== hashSeq) return;
-  const params = styleSel.value ? `&style=${encodeURIComponent(styleSel.value)}` : '';
+  const params =
+    (styleSel.value ? `&style=${encodeURIComponent(styleSel.value)}` : '') + (formatSel.value ? `&format=${encodeURIComponent(formatSel.value)}` : '');
   history.replaceState(null, '', `#${enc}${params}`);
 }
 
@@ -208,6 +256,8 @@ async function loadFromHash(): Promise<boolean> {
   if (text === null) return false;
   const style = rest.find((p) => p.startsWith('style='))?.slice(6);
   styleSel.value = style && Object.hasOwn(builtinStyles, decodeURIComponent(style)) ? decodeURIComponent(style) : '';
+  const format = decodeURIComponent(rest.find((p) => p.startsWith('format='))?.slice(7) ?? '');
+  formatSel.value = isFormat(format) ? format : '';
   editor.value = text;
   return true;
 }
@@ -223,20 +273,24 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** File names for the images: `title.svg`, or `title-1.svg`, `title-2.svg`, ... for carousel slides. */
+const names = (ext: string): string[] =>
+  lastSvgs.length > 1 ? lastSvgs.map((_s, i) => `${slug(lastTitle)}-${i + 1}.${ext}`) : [`${slug(lastTitle)}.${ext}`];
+
 btnSvg.addEventListener('click', async () => {
   await renderIfEdited();
-  if (lastSvg) download(new Blob([lastSvg], { type: 'image/svg+xml' }), `${slug(lastTitle)}.svg`);
+  const files = names('svg');
+  lastSvgs.forEach((svg, i) => download(new Blob([svg], { type: 'image/svg+xml' }), files[i]!));
 });
 
-btnPng.addEventListener('click', async () => {
-  await renderIfEdited();
-  if (!lastSvg) return;
-  const url = URL.createObjectURL(new Blob([lastSvg], { type: 'image/svg+xml' }));
+async function toPng(svg: string): Promise<Blob> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = 2;
+    // 2x for a strip; social formats are already 1080 px wide, their native size
+    const scale = img.naturalWidth >= 1080 && img.naturalWidth < 1200 ? 1 : 2;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);
@@ -247,12 +301,38 @@ btnPng.addEventListener('click', async () => {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const png = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
     if (!png) throw new Error('PNG encoding failed');
-    download(png, `${slug(lastTitle)}.png`);
-  } catch (e) {
-    setStatus(`PNG export failed: ${e instanceof Error ? e.message : String(e)}`);
+    return png;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+btnPng.addEventListener('click', async () => {
+  await renderIfEdited();
+  if (!lastSvgs.length) return;
+  try {
+    const files = names('png');
+    for (let i = 0; i < lastSvgs.length; i++) download(await toPng(lastSvgs[i]!), files[i]!);
+  } catch (e) {
+    setStatus(`PNG export failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+});
+
+// Save the editor text as a .panel file: no render needed, works with errors in the script.
+btnSave.addEventListener('click', () => {
+  const m = /^\s*title:\s*(.+)$/m.exec(editor.value);
+  const name = m?.[1]?.trim() ? `${slug(m[1].trim())}.panel` : 'script.panel';
+  download(new Blob([editor.value], { type: 'text/plain;charset=utf-8' }), name);
+});
+
+btnOpen.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const f = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!f) return;
+  editor.value = await f.text();
+  editor.scrollTop = 0;
+  void render();
 });
 
 btnLink.addEventListener('click', async () => {
@@ -272,6 +352,7 @@ btnLink.addEventListener('click', async () => {
 // Typing only compares strings (to show "edited"); rendering waits for Render or Ctrl/Cmd+Enter.
 editor.addEventListener('input', refreshEdited);
 styleSel.addEventListener('change', () => void render());
+formatSel.addEventListener('change', () => void render());
 btnRender.addEventListener('click', () => void render());
 
 // Tab indents (indentation matters in .panel scripts). Press Esc first to Tab out of the editor.

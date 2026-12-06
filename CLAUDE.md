@@ -85,6 +85,15 @@ strip in `test/fixtures/`. `examples/` holds only the 6 strips that are actually
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
   uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
+  Formats: panels (and carousel slides in the contact sheet) clip with nested `<svg overflow="hidden">`
+  viewports, never `clipPath`; ids must stay unique across slides (ink-context prefixes are per
+  panel, border contexts per page: `sb`, `sb1_`...), because the contact sheet merges every slide's defs.
+- Formats (`src/render/formats.ts`): strip, vertical, square, carousel, story; `format:` header or
+  `{ format }`; `RenderResult.svgs` holds carousel slides. Social formats lay out in base units
+  (432 or 540 wide) and scale to 1080 so balloons read on a phone; the camera gets `fill: 1` there
+  (strip uses 0, so strip output is byte-identical). Review: `npm run render -- --format all`.
+  Weak spot: square (and 4+ panel story) panels are ~250 base wide, so wide two-shots with two
+  balloons get crowded.
   It can also panic on a rendered strip nested in another `<svg>`; place strips in a translated `<g>`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 

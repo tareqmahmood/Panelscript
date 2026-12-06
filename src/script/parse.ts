@@ -12,7 +12,7 @@ import { findTop, IDENT, NUMBER, splitItems, splitLines, words } from './lines.t
 import type { SrcLine, Tok } from './lines.ts';
 import { resolve } from './resolve.ts';
 import type { Pack } from '../packs/index.ts';
-import { BALLOON_VERBS, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
+import { BALLOON_VERBS, FORMATS, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
 
 export interface ParseResult {
   ast: Script;
@@ -45,7 +45,7 @@ export function parse(text: string, opts: ParseOptions = {}): ParseResult {
 }
 
 const KEYWORD_SET = new Set<string>(KEYWORDS);
-const TOP_LINE = /^(title|style|use|character|pose|emotion|prop|panel)\b/i;
+const TOP_LINE = /^(title|style|format|use|character|pose|emotion|prop|panel)\b/i;
 
 class Pass1 {
   lines: SrcLine[];
@@ -122,6 +122,7 @@ class Pass1 {
     if (kw === 'title' && colonForm) this.title(L);
     else if (kw === 'use' && colonForm) this.use(L);
     else if (kw === 'style' && colonForm) this.globalStyle(L);
+    else if (kw === 'format' && colonForm) this.format(L);
     else if (kw === 'style') block = this.styleBlock(L);
     else if (kw === 'character') block = this.character(L);
     else if (kw === 'pose') block = this.pose(L);
@@ -190,6 +191,27 @@ class Pass1 {
     }
     if (!this.isIdent(L, id, s, 'style id', 'style: hybrid')) return;
     this.ast.style = this.tok(L, id, s);
+  }
+
+  format(L: SrcLine): void {
+    const c = L.text.indexOf(':');
+    const rest = L.text.slice(c + 1);
+    const s = c + 1 + (rest.length - rest.trimStart().length);
+    const v = rest.trim();
+    if (this.ast.format) {
+      this.d.error('E-DUPLICATE-FORMAT', this.whole(L), "the script already sets 'format:'", 'keep one format: line');
+      return;
+    }
+    if (!v) {
+      this.d.error('E-MISSING-FORMAT', this.at(L, c, c + 1), 'missing format name', `write one of: ${FORMATS.map((f) => `'format: ${f}'`).join(', ')}`);
+      return;
+    }
+    const id = v.toLowerCase();
+    if (!(FORMATS as readonly string[]).includes(id)) {
+      this.d.error('E-UNKNOWN-FORMAT', this.at(L, s, s + v.length), `'${v}' is not a format`, didYouMean(id, FORMATS));
+      return;
+    }
+    this.ast.format = this.tok(L, id, s, s + v.length);
   }
 
   isIdent(L: SrcLine, v: string, s: number, what: string, example: string): boolean {

@@ -71,6 +71,8 @@ export interface PanelPlan {
   headroom?: number;
   /** Props standing on surfaces or the floor. */
   props?: PropPlacement[];
+  /** Camera `fill` (0..1): social formats crop wide shots closer; see FrameOpts.fill. */
+  fill?: number;
 }
 
 export interface StagedCharacter {
@@ -389,7 +391,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const xs0 = ids.map((id) => slots.get(id)?.x ?? 0);
       const mean = xs0.reduce((a, b) => a + b, 0) / xs0.length;
       const xs: number[] = [0];
-      const k = close ? 2.3 : 2.75;
+      // social formats (fill) cheat a medium pair tighter still: their panels are narrower for the lettering
+      const k = close ? 2.3 : plan.fill ? 2.4 : 2.75;
       for (let i = 1; i < ids.length; i++) {
         const want = k * ((slots.get(ids[i - 1]!)?.r ?? 24) + (slots.get(ids[i]!)?.r ?? 24));
         xs.push(xs[i - 1]! + Math.min(want, xs0[i]! - xs0[i - 1]!));
@@ -548,7 +551,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         ...(close ? showTo(c, b) : {}),
       };
     });
-    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}) });
+    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}), ...(plan.fill ? { fill: plan.fill } : {}) });
 
     // ---- backdrop
     const sitters: Sitter[] = visible.filter((c) => seated(c, cast[c.id])).map((c) => ({

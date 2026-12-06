@@ -13,6 +13,7 @@ export function format(ast: Script): string {
   const head: string[] = [];
   if (ast.title) head.push(`title: ${ast.title.value}`);
   if (ast.style) head.push(`style: ${ast.style.value}`);
+  if (ast.format) head.push(`format: ${ast.format.value}`);
   if (ast.use.length) head.push(`use: ${ast.use.map((u) => u.value).join(', ')}`);
   if (head.length) blocks.push(head.join('\n'));
 

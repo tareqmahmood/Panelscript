@@ -2,7 +2,7 @@
 // props (with a Claude-drawn prop before and after inking) and settings, in the default style on
 // warm paper. Writes docs/img/<name>.png (and out/readme/<name>.svg for inspection).
 // Usage: node scripts/readme-images.ts [name ...]   (npm run readme:images)
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import type { Pt } from '../src/core/geom.ts';
 import { place, prim } from '../src/core/prim.ts';
@@ -392,4 +392,12 @@ for (const [name, draw] of Object.entries(out)) {
   const png = new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false }, background: PAPER }).render().asPng();
   writeFileSync(`docs/img/${name}.png`, png);
   console.log(`${name}: docs/img/${name}.png ${W}x${h} (${Math.round(png.length / 1024)} KB)`);
+}
+
+// The Formats section: an example in the vertical format, 540 px wide (shown at 360 in the README).
+if (!only.length || only.includes('format-vertical')) {
+  const svg = renderScript(readFileSync('examples/absolutely-right.panel', 'utf8'), { format: 'vertical', width: 540 }).svg;
+  const png = new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false }, background: PAPER }).render().asPng();
+  writeFileSync('docs/img/format-vertical.png', png);
+  console.log(`format-vertical: docs/img/format-vertical.png (${Math.round(png.length / 1024)} KB)`);
 }

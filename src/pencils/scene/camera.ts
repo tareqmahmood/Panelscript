@@ -59,6 +59,12 @@ export interface FrameOpts {
    * so a narrow panel with two stacked balloons keeps them off the figures.
    */
   headroom?: number;
+  /**
+   * 0..1, default 0. How far a wide shot favours the figures over showing the whole place. The
+   * strip uses 0; the social formats use 1, because their panels are smaller or taller relative
+   * to the lettering: the set is cropped (more so in a portrait panel) so figures stay legible.
+   */
+  fill?: number;
 }
 
 /** The most headroom lettering may claim: heads never drop below the middle of the panel. */
@@ -71,7 +77,7 @@ export function frame(shot: { size: ShotSize; angle?: ShotAngle }, panel: { w: n
   if (subjects.length === 0) {
     const s = (h * 0.55) / 160;
     cam = { s, tx: w / 2, ty: h * 0.86, horizonY: 0, w, h };
-  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false, room);
+  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false, room, opts.fill ?? 0);
   else if (shot.size === 'medium') cam = medium(w, h, subjects, room);
   else cam = closeUp(w, h, subjects, shot.size === 'extreme close-up', opts.lettered ?? true);
 
@@ -103,14 +109,17 @@ function union(subjects: readonly Subject[]) {
   return { x0, x1, y0, top };
 }
 
-function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean, room = HEADROOM): Camera {
+function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean, room = HEADROOM, fill = 0): Camera {
   const u = union(subjects);
   const height = Math.max(-u.top, 60);
   const groundP = h * 0.86;
   let s = (groundP - h * room) / height;
   // A wide shot shows the place: at least ~380 world px across outdoors (a room reads at ~280),
-  // and the whole group with margin.
-  const minWorld = indoor ? Math.max(280, u.x1 - u.x0 + 110) : Math.max(380, u.x1 - u.x0 + 140);
+  // and the whole group with margin. With `fill`, the place may shrink to the group, and further
+  // in a portrait panel (a 4:5 panel shows about 0.8 of the width a square one would).
+  const portrait = Math.max(0.55, Math.min(1, w / h));
+  const k = 1 - fill * (1 - 0.7 * portrait);
+  const minWorld = indoor ? Math.max(280 * k, u.x1 - u.x0 + 110 * (1 - 0.45 * fill)) : Math.max(380 * k, u.x1 - u.x0 + 140 * (1 - 0.45 * fill));
   s = Math.min(s, w / minWorld);
   const cx = (u.x0 + u.x1) / 2;
   return { s, tx: w / 2 - cx * s, ty: groundP, horizonY: 0, w, h };
@@ -132,6 +141,8 @@ function medium(w: number, h: number, subjects: readonly Subject[], room = HEADR
   const span = Math.max(hx1 - hx0 + 3.6 * r, reach, (u.x1 - u.x0) * 0.85) + 20;
   s = Math.min(s, (w * 0.9) / span);
   const cx = (Math.max(u.x0, ex0) + Math.min(u.x1, ex1)) / 2;
+  // (a width-limited group in a tall panel keeps its heads at the headroom line: dropping it to a
+  // knee cut was tried and left the Letterer a big empty wall to throw balloons across)
   const headP = h * room;
   return { s, tx: w / 2 - cx * s, ty: headP - u.top * s, horizonY: 0, w, h };
 }

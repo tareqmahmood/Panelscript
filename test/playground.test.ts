@@ -61,3 +61,19 @@ test('playground gallery uses small PNG thumbnails made at build time', () => {
   assert.match(main, /gallery\/\$\{ex\.name\}\.png/);
   assert.match(main, /img\.loading = 'lazy'/);
 });
+
+test('playground: format picker, carousel slides, save and open script, responsive layout', () => {
+  const html = readFileSync('playground/index.html', 'utf8');
+  assert.match(html, /<select id="format">/);
+  assert.match(html, /<button[^>]*id="save-script"/);
+  assert.match(html, /<input type="file" id="open-file" accept="\.panel,\.txt,text\/plain" hidden>/);
+  // the strip comes before the editor in the DOM (narrow screens and screen readers get it first)
+  assert.ok(html.indexOf('output-pane') < html.indexOf('editor-pane'));
+  const main = readFileSync('playground/main.ts', 'utf8');
+  assert.match(main, /&format=/);
+  assert.match(main, /'script\.panel'/);
+  assert.match(main, /text\/plain;charset=utf-8/);
+  const css = readFileSync('playground/style.css', 'utf8');
+  assert.match(css, /grid-template-columns: minmax\(300px, 2fr\) 3fr/);
+  assert.match(css, /\.output-pane \{ grid-column: 2; grid-row: 1; position: sticky/);
+});

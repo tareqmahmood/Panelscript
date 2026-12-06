@@ -1,8 +1,11 @@
 // Dev only: render every examples/*.panel to out/examples/<name>.svg and .png, printing
 // diagnostics and warnings. Usage: node scripts/render-examples.ts [name ...] [--style x] [--width n]
+// [--format strip|vertical|square|carousel|story|all]. A format other than strip adds a suffix
+// (`name-vertical.png`); a carousel also writes each slide (`name-carousel-1.png`, ...).
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
-import { renderScript } from '../src/index.ts';
+import { FORMATS, renderScript } from '../src/index.ts';
+import type { Format } from '../src/index.ts';
 
 const args = process.argv.slice(2);
 const opt = (k: string): string | undefined => {
@@ -14,6 +17,9 @@ const opt = (k: string): string | undefined => {
 };
 const style = opt('--style');
 const width = opt('--width');
+const formatArg = opt('--format');
+const formats: (Format | undefined)[] =
+  formatArg === undefined ? [undefined] : formatArg === 'all' ? [...FORMATS] : formatArg.split(',').map((f) => f as Format);
 const only = args.filter((a) => a !== '--all');
 const outDir = 'out/examples';
 mkdirSync(outDir, { recursive: true });
@@ -25,18 +31,27 @@ for (const f of files) {
   const name = f.split('/').pop()!.replace(/\.panel$/, '');
   if (only.length && !only.includes(name)) continue;
   const text = readFileSync(f, 'utf8');
-  try {
-    const r = renderScript(text, { style, width: width ? Number(width) : undefined });
-    const suffix = style ? `-${style}` : '';
-    writeFileSync(`${outDir}/${name}${suffix}.svg`, r.svg);
-    const png = new Resvg(r.svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
-    writeFileSync(`${outDir}/${name}${suffix}.png`, png);
-    console.log(`${name}: wrote ${outDir}/${name}${suffix}.svg and .png (${Math.round(r.svg.length / 1024)} KB)`);
-    for (const d of r.diagnostics) console.log(`  ${d.severity} ${d.line}:${d.col} ${d.code}: ${d.message}${d.fix ? ` (fix: ${d.fix})` : ''}`);
-    for (const w of r.warnings) console.log(`  warning: ${w}`);
-  } catch (e) {
-    failed++;
-    console.error(`${name}: FAILED`, e instanceof Error ? e.stack : e);
+  for (const format of formats) {
+    try {
+      const r = renderScript(text, { style, width: width ? Number(width) : undefined, format });
+      const suffix = (style ? `-${style}` : '') + (format && format !== 'strip' ? `-${format}` : '');
+      const toPng = (svg: string): Uint8Array =>
+        new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
+      writeFileSync(`${outDir}/${name}${suffix}.svg`, r.svg);
+      writeFileSync(`${outDir}/${name}${suffix}.png`, toPng(r.svg));
+      if (r.format === 'carousel')
+        r.svgs.forEach((svg, i) => {
+          writeFileSync(`${outDir}/${name}${suffix}-${i + 1}.svg`, svg);
+          writeFileSync(`${outDir}/${name}${suffix}-${i + 1}.png`, toPng(svg));
+        });
+      const extra = r.svgs.length > 1 ? ` + ${r.svgs.length} slides` : '';
+      console.log(`${name}: wrote ${outDir}/${name}${suffix}.svg and .png${extra} (${Math.round(r.svg.length / 1024)} KB)`);
+      for (const d of r.diagnostics) console.log(`  ${d.severity} ${d.line}:${d.col} ${d.code}: ${d.message}${d.fix ? ` (fix: ${d.fix})` : ''}`);
+      for (const w of r.warnings) console.log(`  warning: ${w}`);
+    } catch (e) {
+      failed++;
+      console.error(`${name}: FAILED`, e instanceof Error ? e.stack : e);
+    }
   }
 }
 if (failed) process.exit(1);

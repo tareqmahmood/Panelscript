@@ -20,7 +20,9 @@ import type { Pack, PackSet } from '../packs/index.ts';
 import { withOverlay } from '../pencils/index.ts';
 import { parse } from '../script/index.ts';
 import type { Diagnostic, Panel, Script } from '../script/index.ts';
-import { layoutStrip } from './layout.ts';
+import { didYouMean } from '../script/diag.ts';
+import { FORMATS, isFormat, layoutFormat } from './formats.ts';
+import type { Format, PageTitle } from './formats.ts';
 import type { PanelRect } from './layout.ts';
 import { planScript } from './plan.ts';
 import { StyleBook } from './styles.ts';
@@ -38,10 +40,28 @@ export interface RenderOptions {
    * the built-in packs (office, pets, noir).
    */
   packs?: readonly Pack[];
+  /**
+   * Layout; overrides the script's `format:` line. `strip` (default): one row, 1200 wide.
+   * `vertical`: a column of 4:5 panels, 1080 wide. `square`: a grid in 1080 x 1080.
+   * `carousel`: one 1080 x 1350 slide per panel (see `svgs`). `story`: 1080 x 1920 with the top
+   * and bottom 250 px kept clear. For the social formats `width` is the width of one image
+   * (default 1080).
+   */
+  format?: Format;
+  /** Carousel: start with a title card slide (default true when the script has a title). */
+  titleCard?: boolean;
 }
 
 export interface RenderResult {
+  /**
+   * The whole comic as one SVG. For a carousel this is a contact sheet (every slide side by side,
+   * for previewing); post the slides in `svgs`.
+   */
   svg: string;
+  /** One SVG per image to post: the slides of a carousel, otherwise just `svg`. */
+  svgs: string[];
+  /** The format used (the option, else the script's `format:` line, else `strip`). */
+  format: Format;
   /** Parser diagnostics (errors and warnings, with line and column). */
   diagnostics: Diagnostic[];
   /** Render-time warnings: things the engine can't draw yet, invalid style fields, and so on. */
@@ -55,16 +75,20 @@ export const escapeXml = (s: string): string =>
 
 const r2 = (v: number): string => String(Math.round(v * 100) / 100);
 
-function widthOf(opts: RenderOptions): number {
-  const w = opts.width ?? DEFAULT_WIDTH;
-  return Number.isFinite(w) ? Math.max(320, Math.min(4000, Math.round(w))) : DEFAULT_WIDTH;
+function widthOf(opts: RenderOptions, base = DEFAULT_WIDTH): number {
+  const w = opts.width ?? base;
+  return Number.isFinite(w) ? Math.max(320, Math.min(4000, Math.round(w))) : base;
 }
 
 /** Parse and render. Parse errors produce an SVG listing them instead of throwing. */
 export function renderScript(text: string, opts: RenderOptions = {}): RenderResult {
   const { ast, diagnostics } = parse(text, opts.packs ? { packs: opts.packs } : {});
   const errors = diagnostics.filter((d) => d.severity === 'error');
-  if (errors.length) return { svg: errorSvg(errors, widthOf(opts)), diagnostics, warnings: [] };
+  if (errors.length) {
+    const svg = errorSvg(errors, widthOf(opts));
+    const format = isFormat(opts.format) ? opts.format : 'strip';
+    return { svg, svgs: [svg], format, diagnostics, warnings: [] };
+  }
   const r = renderAst(ast, opts);
   return { ...r, diagnostics };
 }
@@ -85,86 +109,143 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   const warnings: string[] = [];
   const book = new StyleBook(ast.styles, packs.styles);
   const stripStyle = book.get(opts.style ?? ast.style?.value ?? DEFAULT_STYLE);
+  const format = formatOf(opts, ast);
   const plan = planScript(ast, packs);
   warnings.push(...plan.warnings);
   const propsOf = propBookFor(ast, packs);
   warnings.push(...propsOf.warnings);
   const people = plan.panels.map((pp) => (pp.subjects && pp.panel.shot.size.includes('close') ? pp.subjects.length : pp.chars.length));
-  const layout = layoutStrip(ast.panels.map((p) => p.shot.size), { width: DEFAULT_WIDTH, gutter: stripStyle.panel.gutter, title: !!ast.title?.value, people });
+  const title = ast.title?.value || undefined;
+  const layout = layoutFormat(
+    format,
+    ast.panels.map((p) => p.shot.size),
+    { gutter: stripStyle.panel.gutter, people, ...(title ? { title } : {}), ...(opts.titleCard !== undefined ? { titleCard: opts.titleCard } : {}) },
+    titleWidth,
+  );
 
   const styles = ast.panels.map((p) => (p.style ? book.get(p.style.value) : stripStyle));
   const staged = stageStrip(
     plan.panels.map((pp, i) => ({
       shot: pp.panel.shot,
       setting: pp.setting,
-      w: layout.panels[i]!.w,
-      h: layout.panels[i]!.h,
+      w: layout.rects[i]!.w,
+      h: layout.rects[i]!.h,
       chars: pp.chars,
       subjects: pp.subjects,
       lettered: pp.panel.beats.some((b) => b.kind === 'caption' || b.kind === 'sfx' || (b.kind === 'character' && !!b.text)) || !!pp.panel.subject?.text,
       // room for the lettering above the heads: the camera brings heads down when balloons need it
       ...(pp.panel.shot.size === 'wide' || pp.panel.shot.size === 'medium'
-        ? { headroom: letteringHeight(letterRequests(pp.panel), styles[i]!, layout.panels[i]!.w) / layout.panels[i]!.h }
+        ? { headroom: letteringHeight(letterRequests(pp.panel), styles[i]!, layout.rects[i]!.w) / layout.rects[i]!.h }
         : {}),
       props: pp.props,
+      ...(format === 'strip' ? {} : { fill: 1 }),
     })),
     plan.cast,
     { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale, props: propsOf.props },
   );
 
-  const defs = new Map<string, string>();
-  const addDef = (d: string) => {
-    const id = /\bid="([^"]+)"/.exec(d)?.[1] ?? d;
-    if (!defs.has(id)) defs.set(id, d);
-  };
-  const body: string[] = [];
   const pal = stripStyle.color.palette;
-  body.push(`<rect width="${layout.width}" height="${layout.height}" fill="${pal.paper}"/>`);
-  if (layout.title && ast.title) {
-    const t = layout.title;
-    // Lettered as glyph paths like the balloons, so the title looks the same everywhere
-    // (an SVG shown as an <img> cannot use system fonts).
-    const k = t.size / UPM;
-    const gs = [...ast.title.value.toUpperCase()].map((ch) => glyph('bold', ch));
-    let x = 0;
-    let uses = '';
-    gs.forEach((g, i) => {
-      if (g.d) {
-        addDef(glyphDef(g));
-        uses += `<use href="#${glyphId(g)}" x="${Math.round(x)}"/>`;
-      }
-      x += g.adv + 0.5 / k + (i + 1 < gs.length ? kernOf(g, gs[i + 1]!) : 0);
-    });
-    body.push(`<g fill="${pal.ink}" transform="translate(${t.x} ${t.y}) scale(${k.toFixed(5)})">${uses}</g>`);
-  }
-  const borderCtx = createInkContext('sb');
-  ast.panels.forEach((panel, i) => {
-    const rect = layout.panels[i]!;
-    const style = styles[i]!;
-    const st = staged[i]!;
-    for (const w of st.warnings) warnings.push(`panel ${i + 1}: ${w}`);
-    const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i));
-    for (const w of out.warnings) warnings.push(`panel ${i + 1}: ${w}`);
-    for (const d of out.defs) addDef(d);
-    body.push(out.svg);
-    if (style.panel.border > 0) {
-      const b: Prim = {
-        kind: 'line', pts: borderPts(rect, style.panel.corner), closed: true, smooth: style.panel.corner > 0, weight: style.panel.border,
-        shade: false, shadeDir: 'br', opacity: 1, seed: seedOf('border', i), presampled: false, id: `panel.${i}.border`,
-      };
-      body.push(ink([b], style, borderCtx));
+  const pages = layout.pages.map((page, pi) => {
+    const defs = new Map<string, string>();
+    const addDef = (d: string) => {
+      const id = /\bid="([^"]+)"/.exec(d)?.[1] ?? d;
+      if (!defs.has(id)) defs.set(id, d);
+    };
+    const body: string[] = [];
+    body.push(`<rect width="${page.width}" height="${page.height}" fill="${pal.paper}"/>`);
+    if (page.title) body.push(titleSvg(page.title, pal.ink, addDef));
+    // page 0 keeps the strip's 'sb' prefix; later pages get their own, so a contact sheet's ids stay unique
+    const borderCtx = createInkContext(pi === 0 ? 'sb' : `sb${pi}_`);
+    if (page.card && stripStyle.panel.border > 0) body.push(ink([borderPrim(page.card, stripStyle, -1)], stripStyle, borderCtx));
+    for (const { index: i, rect } of page.panels) {
+      const panel = ast.panels[i]!;
+      const style = styles[i]!;
+      const st = staged[i]!;
+      for (const w of st.warnings) warnings.push(`panel ${i + 1}: ${w}`);
+      const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i));
+      for (const w of out.warnings) warnings.push(`panel ${i + 1}: ${w}`);
+      for (const d of out.defs) addDef(d);
+      body.push(out.svg);
+      if (style.panel.border > 0) body.push(ink([borderPrim(rect, style, i)], style, borderCtx));
     }
+    for (const d of borderCtx.defs) addDef(d);
+    return { page, defs, body };
   });
-  for (const d of borderCtx.defs) addDef(d);
   warnings.push(...book.warnings);
-  // the layout is fixed at DEFAULT_WIDTH; another width is a pure scale of the same picture
-  const outW = widthOf(opts);
-  const outH = Math.round((layout.height * outW) / layout.width);
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${layout.width} ${layout.height}" width="${outW}" height="${outH}">` +
+
+  // the layout is fixed in base units; another width is a pure scale of the same picture
+  const outW = widthOf(opts, layout.outWidth);
+  const k = outW / layout.pages[0]!.width;
+  const doc = (w: number, h: number, defs: Iterable<string>, body: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${Math.round(w * k)}" height="${Math.round((h * outW) / layout.pages[0]!.width)}">` +
     (ast.title ? `<title>${escapeXml(ast.title.value)}</title>` : '') +
-    `<defs>${[...defs.values()].join('')}</defs>\n${body.join('\n')}\n</svg>\n`;
-  return { svg, diagnostics: [], warnings: dedupe(warnings) };
+    `<defs>${[...defs].join('')}</defs>\n${body}\n</svg>\n`;
+  const svgs = pages.map((p) => doc(p.page.width, p.page.height, p.defs.values(), p.body.join('\n')));
+  let svg = svgs[0]!;
+  if (pages.length > 1) {
+    // contact sheet: every slide side by side, in one SVG
+    const gap = Math.round(pages[0]!.page.width * 0.04);
+    const all = new Map<string, string>();
+    for (const p of pages) for (const [id, d] of p.defs) if (!all.has(id)) all.set(id, d);
+    let x = 0;
+    const parts: string[] = [];
+    let h = 0;
+    for (const p of pages) {
+      parts.push(`<svg x="${x}" y="0" width="${p.page.width}" height="${p.page.height}" viewBox="0 0 ${p.page.width} ${p.page.height}" overflow="hidden">${p.body.join('\n')}</svg>`);
+      x += p.page.width + gap;
+      h = Math.max(h, p.page.height);
+    }
+    svg = doc(x - gap, h, all.values(), `<rect width="${x - gap}" height="${h}" fill="#d9d4ca"/>\n` + parts.join('\n'));
+  }
+  return { svg, svgs, format, diagnostics: [], warnings: dedupe(warnings) };
+}
+
+function formatOf(opts: RenderOptions, ast: Script): Format {
+  if (opts.format === undefined) return isFormat(ast.format?.value) ? ast.format.value : 'strip';
+  if (isFormat(opts.format)) return opts.format;
+  throw new Error(`unknown format '${String(opts.format)}': ${didYouMean(String(opts.format), FORMATS)}`);
+}
+
+const TITLE_SPACING = 0.5;
+
+/** Width of a title line in base units at a lettering size. */
+function titleWidth(text: string, size: number): number {
+  const k = size / UPM;
+  const gs = [...text.toUpperCase()].map((ch) => glyph('bold', ch));
+  let x = 0;
+  gs.forEach((g, i) => (x += g.adv + TITLE_SPACING / k + (i + 1 < gs.length ? kernOf(g, gs[i + 1]!) : 0)));
+  return x * k;
+}
+
+/**
+ * The title, lettered as glyph paths like the balloons, so it looks the same everywhere (an SVG
+ * shown as an <img> cannot use system fonts).
+ */
+function titleSvg(t: PageTitle, inkColor: string, addDef: (d: string) => void): string {
+  const k = t.size / UPM;
+  return t.lines
+    .map((line, li) => {
+      const gs = [...line.toUpperCase()].map((ch) => glyph('bold', ch));
+      let x = 0;
+      let uses = '';
+      gs.forEach((g, i) => {
+        if (g.d) {
+          addDef(glyphDef(g));
+          uses += `<use href="#${glyphId(g)}" x="${Math.round(x)}"/>`;
+        }
+        x += g.adv + TITLE_SPACING / k + (i + 1 < gs.length ? kernOf(g, gs[i + 1]!) : 0);
+      });
+      const tx = t.align === 'center' ? r2(t.x - (x * k) / 2) : String(t.x);
+      return `<g fill="${inkColor}" transform="translate(${tx} ${t.y + li * t.lineH}) scale(${k.toFixed(5)})">${uses}</g>`;
+    })
+    .join('\n');
+}
+
+function borderPrim(rect: PanelRect, style: ResolvedStyle, i: number): Prim {
+  return {
+    kind: 'line', pts: borderPts(rect, style.panel.corner), closed: true, smooth: style.panel.corner > 0, weight: style.panel.border,
+    shade: false, shadeDir: 'br', opacity: 1, seed: seedOf('border', i), presampled: false, id: i < 0 ? 'card.border' : `panel.${i}.border`,
+  };
 }
 
 /** The balloons and captions of a panel, in reading order, for measuring. */

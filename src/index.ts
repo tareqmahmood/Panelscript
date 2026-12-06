@@ -6,6 +6,8 @@
  */
 export { renderScript, renderAst, errorSvg, DEFAULT_WIDTH } from './render/index.ts';
 export type { RenderOptions, RenderResult } from './render/index.ts';
+export { FORMATS, FORMAT_SPECS, layoutFormat } from './render/formats.ts';
+export type { Format, FormatLayout, Page } from './render/formats.ts';
 export { parse, format } from './script/index.ts';
 export type { Script, Panel, Beat, CharacterBeat, CharacterDef, Diagnostic, ParseResult, ShotSize, ShotAngle, Item } from './script/index.ts';
 export { builtinStyles, resolveStyle, DEFAULT_STYLE } from './inker/index.ts';
