@@ -30,10 +30,12 @@ You write who is there, what they say and how they feel. Panelscript works out t
 rest: staging, seating, who faces whom, camera framing, balloon placement and tails.
 
 ![Who's Working](docs/img/whos-working.png)
+[script](examples/take-your-kid.panel)
 
 ![All Green](docs/img/all-green.png)
+[script](examples/all-green.panel)
 
-More scripts in [`examples/`](examples/).
+More in [`examples/`](examples/).
 
 ## What's in it
 
