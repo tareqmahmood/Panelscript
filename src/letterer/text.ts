@@ -64,6 +64,12 @@ export function parseText(text: string, upper: boolean): { chars: string; emph: 
   return words;
 }
 
+/**
+ * The pronoun I (I, I'M, I'LL, I'D, I'VE, with any surrounding punctuation). Letterers keep the
+ * crossbar for it alone; every other capital I is a plain stroke, so "IT" and "BILL" read clean.
+ */
+const PRONOUN_I = /^[“‘"'(\[¿¡…—-]*I(?:[’'](?:M|LL|D|VE))?[.,!?…;:”’"')\]—-]*$/;
+
 export function shapeWords(text: string, upper: boolean): Word[] {
   const out: Word[] = [];
   let br = false;
@@ -75,10 +81,13 @@ export function shapeWords(text: string, upper: boolean): Word[] {
     const glyphs: { g: GlyphRef; x: number }[] = [];
     let x = 0;
     let prev: GlyphRef | null = null;
+    // Comic Neue's capital I always has crossbars; its l is a plain stem at cap height, so in
+    // upper-case lettering a non-pronoun I is set with the l glyph.
+    const plainI = upper && !PRONOUN_I.test(w.map((r) => r.chars).join(''));
     for (const run of w) {
       const key: FaceKey = run.emph ? 'emph' : 'bold';
       for (const ch of run.chars) {
-        const g = glyph(key, ch);
+        const g = glyph(key, plainI && ch === 'I' ? 'l' : ch);
         if (prev) x += kernOf(prev, g);
         glyphs.push({ g, x });
         x += g.adv;
@@ -204,11 +213,45 @@ export function wrapCandidates(words: readonly Word[], m: Metrics, maxW: number,
     }
   }
   if (!out.length) tryBreaks(() => maxW, 0);
+  // Local touch-ups a letterer would make: move one word across each break, either way. Greedy
+  // fills never produce "…WHAT / A SUNDAY…" from "…WHAT A / SUNDAY…", so try both.
+  const base = out.slice();
+  for (const lay of base) {
+    const lines = lay.lines.map((l) => l.words);
+    for (let i = 0; i + 1 < lines.length; i++) {
+      for (const dir of [1, -1]) {
+        const a = lines[i]!.slice();
+        const b = lines[i + 1]!.slice();
+        // A word after a forced break (`br`) must stay first on its line.
+        if (b[0]!.br) continue;
+        if (dir === 1) {
+          if (a.length < 2) continue;
+          b.unshift(a.pop()!);
+        } else {
+          if (b.length < 2) continue;
+          a.push(b.shift()!);
+        }
+        const next = [...lines.slice(0, i), a, b, ...lines.slice(i + 2)];
+        const key = next.map((l) => l.length).join(',');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const t = makeLayout(next, m);
+        if (t.w <= maxW + 0.01) out.push(t);
+      }
+    }
+  }
   if (!out.length) out.push(makeLayout(words.map((w) => [w]), m));
   return out;
 }
 
-/** Shape penalty for a set of lines: widows, a short line between long ones, very uneven lines. */
+/** Words a line should not end on: a lone letter or a short article/preposition left dangling. */
+const DANGLING = new Set(['A', 'I', 'AN', 'THE', 'TO', 'OF', 'IN', 'ON', 'AT', 'AND', 'OR', 'MY', 'A,']);
+const textOf = (w: Word): string => w.glyphs.map((g) => g.g.ch).join('').toUpperCase().replace(/^L$/, 'I');
+
+/**
+ * Shape penalty for a set of lines, as a letterer would judge it: a balanced lozenge (middle
+ * lines longest), no widow (a lone word on the last line), no line ending on "A" or "I".
+ */
 export function raggedness(lay: TextLayout): number {
   const ws = lay.lines.map((l) => l.w);
   const n = ws.length;
@@ -220,9 +263,30 @@ export function raggedness(lay: TextLayout): number {
     if (r < 0.3) p += (0.3 - r) * 2;
     // A middle line shorter than both neighbours breaks the lozenge.
     if (i > 0 && i < n - 1 && ws[i]! < Math.min(ws[i - 1]!, ws[i + 1]!) * 0.85) p += 0.25;
+    // Outer lines longer than the line next to them make a box or an hourglass, not a lozenge.
+    if (n >= 3 && (i === 0 || i === n - 1)) {
+      const inner = ws[i === 0 ? 1 : n - 2]!;
+      if (ws[i]! > inner * 1.08) p += 0.15;
+    }
+    const line = lay.lines[i]!;
+    // A line holding only "I" or "TO" looks like a stray mark.
+    if (line.words.length === 1 && line.words[0]!.glyphs.length <= 2) p += 0.5;
+    if (i < n - 1 && line.words.length > 1 && DANGLING.has(textOf(line.words[line.words.length - 1]!))) p += 0.3;
+    // Breaking where the voice pauses (after a sentence or a comma) reads naturally.
+    if (i < n - 1) {
+      const end = textOf(line.words[line.words.length - 1]!).slice(-1);
+      if ('.?!…'.includes(end)) p -= 0.18;
+      else if (',;:—'.includes(end)) p -= 0.08;
+      // "…ONE. WE / LOAD…": a new sentence started at the end of a line, then broken off.
+      const w = line.words;
+      if (w.length >= 2 && '.?!…'.includes(textOf(w[w.length - 2]!).slice(-1)) && !'.?!…,'.includes(end)) p += 0.3;
+    }
   }
-  // A lone short word on the last line (a widow).
+  // A widow: one word alone on the last line, worse the shorter it is.
   const last = lay.lines[n - 1]!;
-  if (n >= 2 && last.words.length === 1 && last.w < max * 0.4) p += 0.3;
-  return p;
+  if (last.words.length === 1 && n >= 3) p += 0.25 + Math.max(0, 0.5 - last.w / max) * 0.8;
+  else if (last.words.length === 1 && lay.lines[n - 2]!.words.length > 1) p += 0.2 + Math.max(0, 0.5 - last.w / max) * 0.8;
+  // Lines of one word in the middle of a block read as a column.
+  for (let i = 1; i < n - 1; i++) if (lay.lines[i]!.words.length === 1 && ws[i]! < max * 0.8) p += 0.15;
+  return Math.max(-0.35, p);
 }

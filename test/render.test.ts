@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { parse, renderAst, renderScript } from '../src/index.ts';
+import { format, parse, renderAst, renderScript } from '../src/index.ts';
 
 const examples = readdirSync('examples').filter((f) => f.endsWith('.panel')).sort();
 const read = (f: string) => readFileSync(`examples/${f}`, 'utf8');
@@ -64,10 +64,13 @@ test('unknown setting words warn and are skipped', () => {
   assert.ok(r.svg.includes('<svg x="'));
 });
 
-test('non-human characters render as a labelled placeholder with a warning', () => {
-  const r = renderScript(read('firmware-update.panel'));
-  assert.ok(r.warnings.some((w) => w.includes('cat characters')));
-  assert.ok(r.svg.includes('pip: cat (not drawn yet)'));
+test('rigs not drawn yet render as a labelled placeholder with a warning; cats and robots are drawn', () => {
+  const r = renderScript('character rufus: dog, small\npanel wide: park\n  rufus (standing): "Woof."\n');
+  assert.ok(r.warnings.some((w) => w.includes('dog characters')), r.warnings.join('\n'));
+  assert.ok(r.svg.includes('rufus: dog (not drawn yet)'));
+  const f = renderScript(read('firmware-update.panel'));
+  assert.ok(!f.svg.includes('not drawn yet'));
+  assert.ok(f.svg.includes('panel-1-pip') && f.svg.includes('panel-1-bolt'));
 });
 
 test('width option sets the strip width', () => {
@@ -104,4 +107,29 @@ test('props: inked between the set and the characters, in the panel style', () =
   // re-inked: palette colours, not the drawing's raw hex
   assert.ok(!/#e8c040|#d06030/i.test(props));
   assert.equal(renderScript(src, { style: 'retro' }).svg.includes('panel-1-props'), true);
+});
+
+test('sfx near <who|prop>: parsed, formatted back, and lettered by its source', () => {
+  const src = (near: string) =>
+    `character mia: short, palette teal\ncharacter rex: tall, palette mustard\n\npanel wide: park\n  mia (standing)\n  rex (standing)\n  sfx: "BONK"${near}\n`;
+  const { ast, diagnostics } = parse(src(' near rex'));
+  assert.deepEqual(diagnostics.filter((d) => d.severity === 'error'), []);
+  const beat = ast.panels[0]!.beats.at(-1)!;
+  assert.ok(beat.kind === 'sfx' && beat.near?.value === 'rex');
+  assert.match(format(ast), /sfx: "BONK" near rex/);
+  // The SFX group is the only lettering that is rotated as a whole.
+  const sfxX = (svg: string) => Number(/translate\(([\d.]+) [\d.]+\) rotate\(/.exec(svg)![1]);
+  const byMia = sfxX(renderScript(src(' near mia')).svg);
+  const byRex = sfxX(renderScript(src(' near rex')).svg);
+  assert.ok(byRex > byMia + 100, `near rex (${byRex}) should be right of near mia (${byMia})`);
+  const missing = renderScript(src(' near pip'));
+  assert.ok(missing.warnings.some((w) => w.includes("sfx near 'pip'")), missing.warnings.join('\n'));
+  assert.ok(parse(src(' near')).diagnostics.some((d) => d.code === 'E-MISSING-NEAR'));
+});
+
+test('lettering: pronoun I keeps its crossbar, other capital Is are plain strokes', () => {
+  const svg = renderScript('character mia: short, palette teal\n\npanel medium: office\n  mia (standing): "I think it is fine."\n').svg;
+  const uses = [...svg.matchAll(/href="#ps-g[be]([0-9a-f]+)"/g)].map((m) => String.fromCodePoint(parseInt(m[1]!, 16)));
+  assert.equal(uses.filter((c) => c === 'I').length, 1, 'one crossbar I (the pronoun)');
+  assert.equal(uses.filter((c) => c === 'l').length, 4, 'THINK, IT, IS and FINE use the plain stem');
 });

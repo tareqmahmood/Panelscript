@@ -54,7 +54,7 @@ panel wide: server room
   prop burning-gpu on table, near diego
   diego (standing, arms raised, joyful): "It's LEARNING!"
   noor (standing, holding fire-extinguisher, horrified): "Learning WHAT?"
-  sfx: "FWOOMP"
+  sfx: "FWOOMP" near burning-gpu
 
 panel medium: server room
   noor (standing, holding fire-extinguisher, tired)

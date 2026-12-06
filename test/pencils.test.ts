@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedOf } from '../src/core/prng.ts';
-import { buildCharacter, MIA, REX, VIEW_NAMES, blend, composePose, EMOTIONS, resolveYaw, withFace } from '../src/pencils/index.ts';
+import { buildCharacter, MIA, REX, VIEW_NAMES, blend, composePose, EMOTIONS, resolveYaw, withFace, CAT_POSE_NAMES, DEFAULT_CAT, DEFAULT_ROBOT, eyeGlyph } from '../src/pencils/index.ts';
 import type { BuildOptions, CharacterSpec } from '../src/pencils/index.ts';
 
 const ids = (spec: CharacterSpec, o: BuildOptions) => buildCharacter(spec, o).prims.map((p) => p.id!);
@@ -338,8 +338,8 @@ test('the cast: everyone builds in every view; deep tones get catchlights and ti
 
 test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
   const r = specFromShorthand('ana', [['deep', 'skin'], ['long', 'wavy', 'black', 'hair'], ['red', 'skirt'], ['cardigan'], ['tall'], ['plus-size']]);
-  assert.equal(r.kind, 'human');
-  if (r.kind !== 'human') return;
+  assert.equal(r.kind, 'figure');
+  if (r.kind !== 'figure') return;
   assert.deepEqual(r.warnings, []);
   assert.equal(r.spec.colors.skin, 'skin-deep');
   assert.equal(r.spec.colors.hair, 'hair-black');
@@ -347,7 +347,7 @@ test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
   assert.equal(r.spec.colors.bottom, 'red');
   assert.ok(typeof r.spec.build === 'object' && r.spec.build.base === 'tall' && r.spec.build.belly === 1);
   const o = specFromShorthand('oma', [['short'], ['elderly'], ['bun'], ['olive', 'skin'], ['navy', 'hijab']]);
-  if (o.kind === 'human') {
+  if (o.kind === 'figure') {
     assert.equal(o.spec.colors.hair, 'hair-grey', 'elderly goes grey by default');
     assert.ok(typeof o.spec.build === 'object' && (o.spec.build.stoop ?? 0) > 0);
     assert.deepEqual(o.spec.parts!.find((p) => p.kind === 'hijab')!.params, { color: 'navy' });
@@ -361,8 +361,8 @@ test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
 test('hair, beards and moustaches use natural hair colours, never the spot colour', () => {
   const hairOf = (items: string[][]) => {
     const r = specFromShorthand('h', items);
-    assert.equal(r.kind, 'human');
-    return r.kind === 'human' ? r : undefined!;
+    assert.equal(r.kind, 'figure');
+    return r.kind === 'figure' ? r : undefined!;
   };
   const cases: [string[][], string][] = [
     [[['black', 'hair']], 'hair-black'],
@@ -383,7 +383,7 @@ test('hair, beards and moustaches use natural hair colours, never the spot colou
   for (const [items, role] of cases) assert.equal(hairOf(items).spec.colors.hair, role, items.map((w) => w.join(' ')).join(', '));
   // the cast: sam starts auburn and keeps it under new hair types; the spot colour stays on clothes
   const sam = specFromShorthand('sam', [['tall'], ['locs'], ['palette', 'mustard']]);
-  assert.ok(sam.kind === 'human' && sam.spec.colors.hair === 'hair-auburn' && sam.spec.colors.top === 'mustard');
+  assert.ok(sam.kind === 'figure' && sam.spec.colors.hair === 'hair-auburn' && sam.spec.colors.top === 'mustard');
   for (const spec of Object.values(CAST)) assert.match(spec.colors.hair ?? '', /^hair-(black|dark-brown|brown|auburn|blonde|grey|white)$/, spec.id);
   // a beard can have its own colour; otherwise it follows the hair
   const b = hairOf([['black', 'hair'], ['grey', 'beard']]);
@@ -398,4 +398,98 @@ test('hair, beards and moustaches use natural hair colours, never the spot colou
   // older specs that name clothing roles for hair get the natural colour
   const old = buildCharacter({ id: 'o', colors: { hair: 'dark' }, parts: [{ kind: 'hair.bob' }] }).prims;
   assert.ok(old.filter((p) => p.id!.startsWith('o.hair') && p.kind === 'shape').every((p) => p.role === 'hair-black'));
+});
+
+// ---------------------------------------------------------------- milestone 7: holding, cats, robots
+
+const PIP: CharacterSpec = { id: 'pip', rig: 'cat', colors: {}, cat: { ...DEFAULT_CAT, fur: 'mustard', pattern: 'tabby', stripe: 'hair-auburn' } };
+const BOLT: CharacterSpec = { id: 'bolt', rig: 'robot', build: 'tall', colors: { top: 'teal', accent: 'red' }, robot: { ...DEFAULT_ROBOT, eyes: 'visor' } };
+const BOLT_WHEELS: CharacterSpec = { ...BOLT, id: 'bot', robot: { ...DEFAULT_ROBOT, head: 'round', wheels: true } };
+
+test('holding: the forearm comes forward at chest height; one or two hands, every view', () => {
+  for (const view of VIEW_NAMES) {
+    const one = buildCharacter(MIA, { view, poses: ['standing', 'holding'], hold: 1 });
+    assert.equal(one.anchors.holdOrder?.length, 1, view);
+    const two = buildCharacter(MIA, { view, poses: ['standing'], hold: 2 });
+    assert.equal(two.anchors.holdOrder?.length, 2, view);
+    // held hands sit between the shoulders and the hips
+    const hand = (id: string) => {
+      const ps = two.prims.filter((p) => p.id === id || p.id?.startsWith(id + '.'));
+      return Math.max(...ps.flatMap((p) => p.pts.map((q) => q[1])));
+    };
+    for (const h of two.anchors.holdOrder!) assert.ok(hand(h) < -20 && hand(h) > two.anchors.headTop[1], `${view} ${h}`);
+  }
+  // an explicit gesture keeps its arm: pointing + holding puts the prop in the other hand
+  const p = buildCharacter(REX, { view: 'facing right', poses: ['standing', 'pointing'], target: [90, -100], hold: 1 });
+  assert.equal(p.anchors.holdOrder?.length, 1);
+});
+
+test('cats and robots: deterministic, stable ids, sorted, in every view', () => {
+  for (const spec of [PIP, BOLT, BOLT_WHEELS])
+    for (const view of VIEW_NAMES) {
+      const o: BuildOptions = { view, poses: spec.rig === 'cat' ? ['sitting', 'tail up'] : ['standing', 'waving'], emotions: [['curious', 1]] };
+      const a = buildCharacter(spec, o);
+      assert.deepEqual(a, buildCharacter(spec, o));
+      assert.ok(a.prims.length > 10, `${spec.id} ${view}`);
+      for (const p of a.prims) {
+        assert.ok(p.id?.startsWith(spec.id + '.'), p.id);
+        for (const [x, y] of p.pts) assert.ok(Number.isFinite(x) && Number.isFinite(y), p.id);
+      }
+      for (let i = 1; i < a.prims.length; i++) assert.ok(a.prims[i]!.depth! >= a.prims[i - 1]!.depth!);
+    }
+});
+
+test('cats and robots: left views are right views mirrored', () => {
+  const pairs = [['facing right', 'facing left'], ['profile right', 'profile left'], ['back right', 'back left']] as const;
+  for (const spec of [PIP, BOLT])
+    for (const [r, l] of pairs) {
+      const a = buildCharacter(spec, { view: r, poses: spec.rig === 'cat' ? ['walking'] : ['standing'], emotions: [['unimpressed', 1]] });
+      const b = buildCharacter(spec, { view: l, poses: spec.rig === 'cat' ? ['walking'] : ['standing'], emotions: [['unimpressed', 1]] });
+      assert.equal(a.prims.length, b.prims.length, `${spec.id} ${r}`);
+      a.prims.forEach((p, i) => {
+        const q = b.prims[i]!;
+        assert.equal(swapLR(p.id!), q.id);
+        p.pts.forEach(([x, y], j) => assert.ok(Math.abs(x + q.pts[j]![0]) < 1e-6 && Math.abs(y - q.pts[j]![1]) < 1e-6, `${p.id} ${j}`));
+      });
+    }
+});
+
+test('cat: every pose and emotion builds; faces show from the front and in profile, not from the back', () => {
+  for (const pose of CAT_POSE_NAMES)
+    for (const view of VIEW_NAMES) buildCharacter(PIP, { view, poses: pose === 'tail up' ? ['standing', pose] : [pose] });
+  for (const e of Object.keys(EMOTIONS)) buildCharacter(PIP, { view: 'facing right', poses: ['sitting'], emotions: [[e, 1]] });
+  const eyes = (view: BuildOptions['view']) => ids(PIP, { view, poses: ['sitting'] }).filter((i) => i.includes('eye')).length;
+  assert.ok(eyes('front') > 0 && eyes('profile right') > 0);
+  assert.equal(eyes('back'), 0);
+  // loaf sits lower than sitting; human hand gestures that a cat can't do throw with a suggestion
+  const top = (poses: string[]) => buildCharacter(PIP, { view: 'profile right', poses }).anchors.headTop[1];
+  assert.ok(top(['loaf']) > top(['sitting']));
+  assert.throws(() => buildCharacter(PIP, { poses: ['arms crossed'] }), /cat/);
+});
+
+test('cat words: coats, patterns and builds change the drawing', () => {
+  const look = (o: Partial<typeof DEFAULT_CAT>): CharacterSpec => ({ ...PIP, cat: { ...DEFAULT_CAT, ...o } });
+  const width = (s: CharacterSpec) => {
+    // the fur outline only (whiskers stick out the same on every cat)
+    const xs = buildCharacter(s, { view: 'front', poses: ['sitting'] }).prims.filter((p) => p.role === s.cat!.fur).flatMap((p) => p.pts.map((q) => q[0]));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  assert.ok(width(look({ chonky: true })) > width(look({})) * 1.15);
+  assert.ok(width(look({ kitten: true })) < width(look({})));
+  const roles = (s: CharacterSpec) => new Set(buildCharacter(s, { view: 'facing right', poses: ['sitting'] }).prims.map((p) => p.role));
+  assert.ok(roles(look({ pattern: 'tuxedo', fur: 'hair-black' })).has('white'));
+});
+
+test('robot: screen glyphs per emotion, a spinner for thinking, legs or a wheel base', () => {
+  assert.equal(eyeGlyph(EMOTIONS.joyful!, false), 'happy');
+  assert.equal(eyeGlyph(EMOTIONS.horrified!, false), 'x');
+  assert.equal(eyeGlyph(EMOTIONS.neutral!, true), 'spinner');
+  const legs = ids(BOLT, { view: 'front', poses: ['standing'] });
+  const wheels = ids(BOLT_WHEELS, { view: 'front', poses: ['standing'] });
+  assert.ok(legs.some((i) => i.includes('leg')));
+  assert.ok(!wheels.some((i) => i.includes('leg.')) && wheels.some((i) => i.includes('wheel') || i.includes('tread')));
+  // human poses and holding work on the robot
+  for (const pose of ['pointing', 'sitting', 'arms crossed', 'thinking', 'crouched'])
+    buildCharacter(BOLT, { view: 'facing right', poses: pose === 'pointing' || pose === 'thinking' || pose === 'arms crossed' ? ['standing', pose] : [pose], target: [80, -100] });
+  assert.equal(buildCharacter(BOLT, { view: 'profile right', poses: ['standing'], hold: 2 }).anchors.holdOrder?.length, 2);
 });

@@ -22,6 +22,8 @@ export interface BalloonRequest {
   text: string;
   /** Reading order within the panel (0 first). */
   order: number;
+  /** SFX only: the sound's source (a character or prop box, panel coordinates); lettered next to it. */
+  near?: Box;
   /** Optional source location, echoed in warnings. */
   loc?: { line: number; col: number };
 }

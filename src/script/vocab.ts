@@ -4,6 +4,7 @@
  * with a warning instead of an error.
  */
 import { POSES, POSE_NAMES } from '../pencils/poses.ts';
+import { CAT_POSES, CAT_POSE_NAMES } from '../pencils/cat.ts';
 import { EMOTIONS, EMOTION_NAMES } from '../pencils/emotions.ts';
 import { VIEW_NAMES } from '../pencils/views.ts';
 import { BASE_STYLE, builtinStyles } from '../inker/styles.ts';
@@ -18,9 +19,10 @@ export const RESERVED = new Set<string>([...KEYWORDS, 'caption', 'sfx']);
 export const SHOT_SIZES: readonly ShotSize[] = ['wide', 'medium', 'close-up', 'extreme close-up'];
 export const SHOT_ANGLES: readonly ShotAngle[] = ['low angle', 'high angle'];
 
-export const BUILTIN_POSES: readonly string[] = POSE_NAMES;
+/** People's poses plus the cat's own (`loaf`, `tail up` ...); `walking` and `lying` are drawn for cats. */
+export const BUILTIN_POSES: readonly string[] = [...POSE_NAMES, ...CAT_POSE_NAMES.filter((n) => !POSE_NAMES.includes(n))];
 export const PLANNED_POSES: Readonly<Record<string, PoseLayer>> = {
-  walking: 'base', lying: 'base', hovering: 'base', kneeling: 'base',
+  hovering: 'base', kneeling: 'base',
 };
 export const BUILTIN_EMOTIONS: readonly string[] = EMOTION_NAMES;
 export const PLANNED_EMOTIONS: readonly string[] = ['wistful', 'angry', 'confused'];
@@ -73,7 +75,10 @@ export const STYLE_GROUPS: Readonly<Record<string, readonly string[]>> = (() => 
 /** Built-in pose layers and the limb channels a gesture claims (for conflict checks). */
 export function builtinPoseInfo(name: string): { layer: PoseLayer; limbs: string[] } | undefined {
   const d = POSES[name];
-  if (!d) return undefined;
+  if (!d) {
+    const c = CAT_POSES[name];
+    return c ? { layer: c.layer, limbs: [] } : undefined;
+  }
   return { layer: d.layer, limbs: expandLimbs(Object.keys(d.limbs ?? {})) };
 }
 

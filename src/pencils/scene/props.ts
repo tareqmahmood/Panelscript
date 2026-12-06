@@ -52,7 +52,7 @@ function busyArms(poses: readonly string[]): { primary: boolean; other: boolean 
   let other = false;
   for (const n of poses) {
     const d = POSES[n];
-    if (!d || d.layer !== 'gesture') continue;
+    if (!d || d.layer !== 'gesture' || n === 'holding') continue;
     for (const k of Object.keys(d.limbs ?? {})) {
       if (k === 'forelimb.primary' || k === 'forelimb.both') primary = true;
       if (k === 'forelimb.other' || k === 'forelimb.both') other = true;
@@ -114,6 +114,15 @@ export function attachHeld(o: HoldInput): { built: BuiltCharacter; top: number }
   if (other && busy.primary !== busy.other) order = [...order].sort((a, b) => b.at[1] - a.at[1]);
   else if (other && Math.abs(primary.depth - other.depth) > 20) order = [...order].sort((a, b) => b.depth - a.depth);
   order = [...order.filter((h) => !h.pointing), ...order.filter((h) => h.pointing)];
+  // hands the builder put in the holding pose (forearm forward at chest height) take the props first
+  const held = built.anchors.holdOrder ?? [];
+  if (held.length) {
+    const rank = (h: (typeof hands)[number]) => {
+      const i = held.indexOf(`${id}.hand.${h.side}`);
+      return i < 0 ? held.length + order.indexOf(h) : i;
+    };
+    order = [...order].sort((a, b) => rank(a) - rank(b));
+  }
   const s = Math.sin((o.yaw * Math.PI) / 180);
   const headX = built.anchors.head.cx;
   o.hold.slice(0, order.length).forEach((h, k) => {

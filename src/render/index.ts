@@ -12,7 +12,7 @@ import { letter } from '../letterer/index.ts';
 import type { BalloonRequest, Box, Speaker } from '../letterer/index.ts';
 import { stageStrip } from '../pencils/index.ts';
 import type { StagedPanel } from '../pencils/index.ts';
-import { builtinProp, propBook } from '../props/index.ts';
+import { builtinProp, primsBox, propBook } from '../props/index.ts';
 import { parse } from '../script/index.ts';
 import type { Diagnostic, Panel, Script } from '../script/index.ts';
 import { layoutStrip } from './layout.ts';
@@ -195,7 +195,15 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
     if (b.kind === 'prop') continue;
     if (b.kind === 'character') {
       if (b.text) requests.push({ kind: b.balloon ?? 'speech', who: b.who.value, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } });
-    } else requests.push({ kind: b.kind, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } });
+    } else {
+      const r: BalloonRequest = { kind: b.kind, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } };
+      if (b.kind === 'sfx' && b.near) {
+        const box = sourceBox(st, b.near.value);
+        if (box) r.near = box;
+        else warnings.push(`line ${b.near.loc.line}:${b.near.loc.col}: sfx near '${b.near.value}', but no character or prop of that name is drawn in this panel; lettered without it`);
+      }
+      requests.push(r);
+    }
   }
   const speakers: Record<string, Speaker> = {};
   const avoid: Box[] = [...st.avoid, ...st.props.map((p) => p.box)];
@@ -231,6 +239,19 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
     parts.filter(Boolean).join('\n') +
     `</svg>`;
   return { svg, defs, warnings };
+}
+
+/** Panel box of a sound's source: a character, a prop standing in the panel, or one held in a hand. */
+function sourceBox(st: StagedPanel, id: string): Box | null {
+  const c = st.characters.find((x) => x.id === id);
+  if (c) return primsBox(c.prims);
+  const p = st.props.find((x) => x.id === id);
+  if (p) return p.box;
+  for (const ch of st.characters) {
+    const held = ch.prims.filter((q) => q.id === `${ch.id}.prop.${id}` || q.id?.startsWith(`${ch.id}.prop.${id}.`));
+    if (held.length) return primsBox(held);
+  }
+  return null;
 }
 
 /** An SVG that lists parse errors (with line, column and fix) instead of a strip. */

@@ -4,8 +4,8 @@ import { buildScenery, CAST, MIA, REX, parseSetting, specFromShorthand, stageStr
 import type { CastEntry, CharPlan, PanelPlan, ShotAngle, ShotSize } from '../src/pencils/index.ts';
 
 const cast: Record<string, CastEntry> = {
-  mia: { kind: 'human', spec: MIA, warnings: [] },
-  rex: { kind: 'human', spec: REX, warnings: [] },
+  mia: { kind: 'figure', spec: MIA, warnings: [] },
+  rex: { kind: 'figure', spec: REX, warnings: [] },
 };
 const ch = (id: string, poses: string[], extra: Partial<CharPlan> = {}): CharPlan => ({ id, poses, emotions: [], speaks: true, ...extra });
 const panel = (size: ShotSize, chars: CharPlan[], o: Omit<Partial<PanelPlan>, 'setting'> & { angle?: ShotAngle; setting?: string } = {}): PanelPlan => ({
@@ -108,7 +108,7 @@ test('scene continuity: a character keeps their world position across panels in 
 test('explicit facing plus a target puts the target in front', () => {
   const [st] = stageStrip(
     [panel('wide', [ch('kid', ['standing'], { view: 'profile right' }), ch('dad', ['standing', 'pointing'], { pointAt: 'kid', view: 'facing right' })], { setting: 'suburban street, summer' })],
-    { kid: { kind: 'human', spec: { ...CAST.rex!, id: 'kid' }, warnings: [] }, dad: { kind: 'human', spec: { ...CAST.rex!, id: 'dad' }, warnings: [] } },
+    { kid: { kind: 'figure', spec: { ...CAST.rex!, id: 'kid' }, warnings: [] }, dad: { kind: 'figure', spec: { ...CAST.rex!, id: 'dad' }, warnings: [] } },
     { order: ['kid', 'dad'] },
   );
   const x = (id: string) => st!.characters.find((c) => c.id === id)!.anchors.head.cx;
@@ -135,25 +135,46 @@ test('settings: known words, time of day, seats, unknown words warn', () => {
 
 test('shorthand: reference cast stays canonical, new characters map words, unknown words warn', () => {
   const mia = specFromShorthand('mia', [['short'], ['round', 'glasses'], ['messy', 'bun'], ['palette', 'teal']]);
-  assert.equal(mia.kind, 'human');
-  if (mia.kind === 'human') assert.deepEqual(mia.spec, MIA);
+  assert.equal(mia.kind, 'figure');
+  if (mia.kind === 'figure') assert.deepEqual(mia.spec, MIA);
   const rex = specFromShorthand('rex', [['tall'], ['scruffy', 'beard'], ['hoodie'], ['palette', 'mustard']]);
-  if (rex.kind === 'human') assert.deepEqual(rex.spec, REX);
+  if (rex.kind === 'figure') assert.deepEqual(rex.spec, REX);
   const dad = specFromShorthand('dad', [['tall'], ['moustache'], ['flat', 'cap'], ['palette', 'navy']]);
-  assert.equal(dad.kind, 'human');
-  if (dad.kind === 'human') {
+  assert.equal(dad.kind, 'figure');
+  if (dad.kind === 'figure') {
     assert.equal(dad.spec.build, 'tall');
     assert.equal(dad.spec.colors.top, 'navy');
     assert.notEqual(dad.spec.colors.bottom, 'navy');
   }
   // moustache and flat cap are drawn now (milestone 4)
   assert.equal(dad.warnings.length, 0);
-  if (dad.kind === 'human') assert.deepEqual(dad.spec.parts!.map((p) => p.kind), ['moustache', 'flat cap']);
+  if (dad.kind === 'figure') assert.deepEqual(dad.spec.parts!.map((p) => p.kind), ['moustache', 'flat cap']);
   const kid = specFromShorthand('kid-rex', [['kid'], ['shaggy', 'hair'], ['palette', 'mustard']]);
-  if (kid.kind === 'human') assert.ok(kid.spec.parts!.some((p) => p.kind === 'hair.shaggy'));
-  const cat = specFromShorthand('pip', [['cat'], ['small'], ['ginger', 'tabby']]);
-  assert.equal(cat.kind, 'placeholder');
-  assert.equal(cat.warnings.length, 1);
+  if (kid.kind === 'figure') assert.ok(kid.spec.parts!.some((p) => p.kind === 'hair.shaggy'));
+  // cats and robots are drawn now (milestone 7); other non-humans are still placeholders
+  const cat = specFromShorthand('pip', [['cat'], ['small'], ['ginger', 'tabby']], [{ key: 'tail', items: [['long'], ['curl', '0.6']] }]);
+  assert.equal(cat.kind, 'figure');
+  assert.equal(cat.warnings.length, 0);
+  if (cat.kind === 'figure') {
+    assert.equal(cat.spec.rig, 'cat');
+    assert.equal(cat.spec.cat!.fur, 'mustard');
+    assert.equal(cat.spec.cat!.pattern, 'tabby');
+    assert.equal(cat.spec.cat!.tail.curl, 0.6);
+  }
+  const bolt = specFromShorthand('bolt', [['robot'], ['tall'], ['wheels'], ['palette', 'metal', 'teal']], [{ key: 'eyes', items: [['visor']] }]);
+  assert.equal(bolt.kind, 'figure');
+  if (bolt.kind === 'figure') {
+    assert.equal(bolt.spec.rig, 'robot');
+    assert.equal(bolt.spec.build, 'tall');
+    assert.equal(bolt.spec.colors.top, 'teal');
+    assert.equal(bolt.spec.robot!.eyes, 'visor');
+    assert.equal(bolt.spec.robot!.wheels, true);
+  }
+  const dog = specFromShorthand('rufus', [['dog'], ['small']]);
+  assert.equal(dog.kind, 'placeholder');
+  assert.equal(dog.warnings.length, 1);
+  const odd = specFromShorthand('pip', [['cat'], ['sparkly', 'hat']]);
+  assert.equal(odd.warnings.length, 1);
 });
 
 test('staging is deterministic', () => {
@@ -284,4 +305,20 @@ test('set pieces report the tops props can stand on, in panel space, plus the fl
   // close-ups see the set through a smaller set camera: its surfaces carry that scale
   const close = names('kitchen', 'close-up').find((s) => s.name === 'counter');
   if (close) assert.ok(close.s < 1.5);
+});
+
+test('cats and robots stage: a resting cat hops onto the counter beside it; robots stand like people', () => {
+  const pip = specFromShorthand('pip', [['cat'], ['small'], ['ginger', 'tabby']]);
+  const bolt = specFromShorthand('bolt', [['robot'], ['tall']]);
+  const c2: Record<string, CastEntry> = { pip, bolt };
+  const plan = panel('wide', [ch('bolt', ['standing', 'waving']), ch('pip', ['loaf'], { speaks: false })], { setting: 'kitchen, morning', w: 500, h: 420 });
+  const [st] = stageStrip([plan], c2, { order: ['bolt', 'pip'] });
+  assert.deepEqual(st!.warnings, []);
+  const cat = st!.characters.find((c) => c.id === 'pip')!;
+  const robot = st!.characters.find((c) => c.id === 'bolt')!;
+  assert.ok(!cat.placeholder && !robot.placeholder);
+  const bottom = (c: typeof cat) => Math.max(...c.prims.flatMap((p) => p.pts.map((q) => q[1])));
+  assert.ok(bottom(cat) < bottom(robot) - 20, 'the cat is up on the counter');
+  // determinism
+  assert.deepEqual(stageStrip([plan], c2, { order: ['bolt', 'pip'] }), stageStrip([plan], c2, { order: ['bolt', 'pip'] }));
 });

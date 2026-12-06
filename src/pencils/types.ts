@@ -1,4 +1,6 @@
 import type { Pt } from '../core/geom.ts';
+import type { CatLook } from './cat.ts';
+import type { RobotLook } from './robot.ts';
 
 /**
  * Body-frame 3D vector in px. x = lateral (+x is the character's LEFT, i.e. screen right in front
@@ -76,7 +78,12 @@ export interface PartSpec {
 
 export interface CharacterSpec {
   id: string;
-  rig?: 'human';
+  /** Which rig draws the character (default human). Robots take human poses; cats have their own. */
+  rig?: 'human' | 'robot' | 'cat';
+  /** Coat, build and features of a cat (rig 'cat'). */
+  cat?: CatLook;
+  /** Head, face kit, antenna and wheels of a robot (rig 'robot'). */
+  robot?: RobotLook;
   build?: BuildPreset | (Partial<Proportions> & { base?: BuildPreset });
   head?: { size?: number; aspect?: number };
   face?: { ears?: 'round' | 'none' };
@@ -133,6 +140,8 @@ export interface BuildOptions {
   seatY?: number;
   eyes?: EyeKit;
   limbScale?: number;
+  /** Number of props in hand: free arms take the holding pose (forearm forward, chest height). */
+  hold?: number;
 }
 
 export interface CharacterAnchors {
@@ -141,4 +150,6 @@ export interface CharacterAnchors {
   headTop: Pt;
   head: { cx: number; cy: number; r: number };
   faceBox: { x: number; y: number; w: number; h: number } | null;
+  /** Hand prim ids in the order held props should go (arms in the holding pose first). */
+  holdOrder?: string[];
 }

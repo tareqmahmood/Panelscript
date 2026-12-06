@@ -77,6 +77,7 @@ function propBeat(b: PropBeat): string {
 
 function beat(b: Beat): string {
   if (b.kind === 'prop') return propBeat(b);
+  if (b.kind === 'sfx') return `sfx: "${b.text.value}"${b.near ? ` near ${b.near.value}` : ''}`;
   if (b.kind !== 'character') return `${b.kind}: "${b.text.value}"`;
   return characterBeat(b);
 }

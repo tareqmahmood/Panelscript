@@ -1,6 +1,7 @@
 // Dev only: Letterer proof sheet. Fake speakers (face boxes as light rectangles, mouths as dots)
 // lettered and inked in the hybrid and clean styles -> out/letterer-sheet.svg.
 // Usage: node scripts/dev/letterer-sheet.ts [filter] && node scripts/render.ts out/letterer-sheet.svg
+// Timing: node scripts/dev/letterer-sheet.ts --bench
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Pt } from '../../src/core/geom.ts';
 import { createInkContext, ink, resolveStyle } from '../../src/inker/index.ts';
@@ -170,7 +171,19 @@ function build(filter?: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${y}" width="${W}" height="${y}"><defs>${[...defs.values()].join('')}${inkDefs.join('')}</defs><rect width="${W}" height="${y}" fill="#ffffff"/>${parts.join('\n')}</svg>`;
 }
 
-{
+if (process.argv.includes('--bench')) {
+  // Placement timing: every case in both sheet styles, a few times over.
+  const reps = 3;
+  const t0 = Date.now();
+  let n = 0;
+  for (let r = 0; r < reps; r++)
+    for (const c of CASES)
+      for (const name of ['hybrid', 'clean']) {
+        letter(inputFor(c, name));
+        n++;
+      }
+  console.log(`letter(): ${((Date.now() - t0) / n).toFixed(1)} ms per panel over ${n} panels`);
+} else {
   const t0 = Date.now();
   const svg = build(process.argv[2]);
   mkdirSync('out', { recursive: true });

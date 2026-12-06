@@ -20,6 +20,8 @@ export interface Body {
   rect: boolean;
   iA: number;
   iB: number;
+  /** Cached envelope offsets from the centre (x0, y0, x1, y1, ...), shared by every body of one shape. */
+  ring?: Float64Array;
 }
 
 export const STEP = 2.5;
@@ -36,7 +38,8 @@ export function bodyNorm(b: Body, p: Pt, m = 0): number {
   const dx = Math.abs(p[0] - b.cx);
   const dy = Math.abs(p[1] - b.cy);
   if (b.rect) return Math.max(dx / (b.A + m), dy / (b.B + m));
-  return (dx / (b.A + m)) ** b.n + (dy / (b.B + m)) ** b.n;
+  const x = dx / (b.A + m), y = dy / (b.B + m);
+  return b.n === 2 ? x * x + y * y : x ** b.n + y ** b.n;
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -49,23 +52,55 @@ export function boxIntrusion(b: Body, box: Box, m = 0): number {
   return v < 1 ? 1 - v : 0;
 }
 
-/** Points around the envelope, for body-body tests. */
-export function envelopeSamples(b: Body, n = 28): Pt[] {
-  const out: Pt[] = [];
+export const RING_N = 28;
+
+/** Envelope offsets from the centre, RING_N points: computed once per shape, reused at every position. */
+export function ringOf(b: Pick<Body, 'A' | 'B' | 'n' | 'rect'>, n = RING_N): Float64Array {
+  const out = new Float64Array(n * 2);
   for (let i = 0; i < n; i++) {
     const a = (2 * Math.PI * i) / n;
     const dx = Math.cos(a);
     const dy = Math.sin(a);
     const r = radiusAt(b, dx, dy);
-    out.push([b.cx + dx * r, b.cy + dy * r]);
+    out[2 * i] = dx * r;
+    out[2 * i + 1] = dy * r;
   }
   return out;
 }
 
-export function bodiesOverlap(a: Body, b: Body, gap: number): number {
+/** Points around the envelope, for body-body tests. */
+export function envelopeSamples(b: Body, n = RING_N): Pt[] {
+  const ring = n === RING_N && b.ring ? b.ring : ringOf(b, n);
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) out.push([b.cx + ring[2 * i]!, b.cy + ring[2 * i + 1]!]);
+  return out;
+}
+
+/** How many of b's envelope points lie inside a (grown by gap); stops at `limit`. Allocation-free. */
+function ringHits(a: Body, b: Body, gap: number, limit = Infinity): number {
+  const ring = b.ring ?? ringOf(b);
+  const ia = 1 / (a.A + gap), ib = 1 / (a.B + gap);
+  const ox = b.cx - a.cx, oy = b.cy - a.cy;
   let hits = 0;
-  for (const p of envelopeSamples(b)) if (bodyNorm(a, p, gap) < 1) hits++;
-  for (const p of envelopeSamples(a)) if (bodyNorm(b, p, gap) < 1) hits++;
+  for (let i = 0; i < ring.length; i += 2) {
+    const x = Math.abs(ox + ring[i]!) * ia, y = Math.abs(oy + ring[i + 1]!) * ib;
+    if (x >= 1 || y >= 1) continue;
+    const v = a.rect ? Math.max(x, y) : a.n === 2 ? x * x + y * y : x ** a.n + y ** a.n;
+    if (v < 1 && ++hits >= limit) return hits;
+  }
+  return hits;
+}
+
+/** Are the two bodies within `gap` of each other at all? (A cheaper yes/no form of bodiesOverlap.) */
+export function bodiesNear(a: Body, b: Body, gap: number): boolean {
+  if (Math.abs(a.cx - b.cx) >= a.A + b.A + gap || Math.abs(a.cy - b.cy) >= a.B + b.B + gap) return false;
+  return ringHits(a, b, gap, 1) > 0 || ringHits(b, a, gap, 1) > 0 || bodyNorm(a, [b.cx, b.cy]) < 1;
+}
+
+export function bodiesOverlap(a: Body, b: Body, gap: number): number {
+  // Both envelopes sit inside their A x B boxes: boxes apart (with the gap) means no overlap.
+  if (Math.abs(a.cx - b.cx) >= a.A + b.A + gap || Math.abs(a.cy - b.cy) >= a.B + b.B + gap) return 0;
+  let hits = ringHits(a, b, gap) + ringHits(b, a, gap);
   // Also catch one body fully containing the other's centre.
   if (bodyNorm(a, [b.cx, b.cy]) < 1 || bodyNorm(b, [a.cx, a.cy]) < 1) hits += 10;
   return hits;
@@ -78,9 +113,7 @@ export function bodiesOverlap(a: Body, b: Body, gap: number): number {
 export function fitSuperellipse(corners: readonly Pt[], n: number, rLo: number, rHi: number): { A: number; B: number } {
   const ymax = Math.max(1, ...corners.map((c) => Math.abs(c[1])));
   const xmax = Math.max(1, ...corners.map((c) => Math.abs(c[0])));
-  let best = { A: xmax * 1.5, B: ymax * 1.5, cost: Infinity };
-  for (let i = 0; i <= 80; i++) {
-    const B = ymax * 1.005 * Math.pow(6, i / 80);
+  const at = (B: number): { A: number; B: number; cost: number } => {
     let A = xmax;
     for (const [x, y] of corners) {
       const t = 1 - Math.abs(y / B) ** n;
@@ -88,8 +121,23 @@ export function fitSuperellipse(corners: readonly Pt[], n: number, rLo: number, 
     }
     const r = A / B;
     const off = r < rLo ? rLo / r - 1 : r > rHi ? r / rHi - 1 : 0;
-    const cost = A * B * (1 + 1.6 * off * off);
-    if (cost < best.cost) best = { A, B, cost };
+    return { A, B, cost: A * B * (1 + 1.6 * off * off) };
+  };
+  // Coarse scan of B over [ymax, 6 ymax], then a fine scan around the best step.
+  const N = 32;
+  const Bof = (i: number): number => ymax * 1.005 * Math.pow(6, i / N);
+  let best = at(Bof(0));
+  let bi = 0;
+  for (let i = 1; i <= N; i++) {
+    const c = at(Bof(i));
+    if (c.cost < best.cost) { best = c; bi = i; }
+  }
+  for (let j = -4; j <= 4; j++) {
+    if (!j) continue;
+    const i = bi + j / 5;
+    if (i < 0 || i > N) continue;
+    const c = at(Bof(i));
+    if (c.cost < best.cost) best = c;
   }
   return { A: best.A, B: best.B };
 }

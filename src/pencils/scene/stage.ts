@@ -18,6 +18,7 @@ import { seedOf } from '../../core/prng.ts';
 import { buildCharacter } from '../character.ts';
 import type { BuiltCharacter } from '../character.ts';
 import { POSES } from '../poses.ts';
+import { catDims, DEFAULT_CAT } from '../cat.ts';
 import { proportionsOf } from '../rig.ts';
 import type { BuildOptions, CharacterAnchors, CharacterSpec, EyeKit } from '../types.ts';
 import { resolveYaw, viewYaw } from '../views.ts';
@@ -25,7 +26,7 @@ import type { ShorthandResult } from '../shorthand.ts';
 import { frame } from './camera.ts';
 import type { Camera, ShotAngle, ShotSize, Subject } from './camera.ts';
 import { buildScenery } from './pieces.ts';
-import type { PanelBox } from './draw.ts';
+import type { PanelBox, Surface } from './draw.ts';
 import type { Sitter } from './pieces.ts';
 import type { Setting } from './settings.ts';
 import type { PropAsset } from '../../props/index.ts';
@@ -111,10 +112,18 @@ const DEFAULT_HEAD_R = 24;
 function headR(entry: CastEntry | undefined): number {
   if (!entry) return DEFAULT_HEAD_R;
   if (entry.kind === 'placeholder') return entry.size === 'small' ? 18 : 26;
+  if (entry.spec.rig === 'cat') return catDims(entry.spec.cat ?? DEFAULT_CAT).head[0];
   return proportionsOf(entry.spec).headR;
 }
 
+const isCat = (e: CastEntry | undefined): boolean => e?.kind === 'figure' && e.spec.rig === 'cat';
 const sits = (c: CharPlan) => c.poses.includes('sitting');
+/** Sitters that need a seat: people and legged robots (cats sit on the floor; a wheel base is its own seat). */
+const seated = (c: CharPlan, e: CastEntry | undefined): boolean =>
+  sits(c) && e?.kind === 'figure' && e.spec.rig !== 'cat' && !(e.spec.rig === 'robot' && e.spec.robot?.wheels);
+/** Cat poses that settle on a surface: a resting cat on a counter or desk beside its spot gets up there. */
+const PERCH_POSES = ['sitting', 'loaf', 'lying'];
+const PERCH_ON = ['counter', 'desk', 'table', 'bar', 'nightstand', 'bed'];
 
 /** World slots for every character on one stage (all panels sharing a setting). */
 /** `a` must stand on the `side` (-1 left, 1 right) of `b`: from explicit facing plus a target. */
@@ -264,7 +273,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     const st = stages.get(p.setting.room) ?? { ids: [], sitters: new Set<string>(), setting: p.setting, rules: [], votes: new Map<string, number>() };
     for (const c of p.chars) {
       if (!st.ids.includes(c.id)) st.ids.push(c.id);
-      if (sits(c) && cast[c.id]?.kind === 'human') st.sitters.add(c.id);
+      if (seated(c, cast[c.id])) st.sitters.add(c.id);
       const t = c.pointAt ?? c.look?.target;
       const f = facingOf(c);
       if (t && t !== c.id && f !== 0) st.rules.push({ a: t, b: c.id, side: f });
@@ -348,7 +357,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const e = cast[id];
       const r = headR(e);
       const plan2 = plan.chars.find((c) => c.id === id);
-      const h = e && e.kind === 'human' ? (plan2 && sits(plan2) ? 4.4 : 5.4) * r : 4 * r;
+      const h = isCat(e) ? 3.3 * r : e && e.kind === 'figure' ? (plan2 && sits(plan2) ? 4.4 : 5.4) * r : 4 * r;
       return [xOf(id), -h];
     };
     const headOf = (id: string): Pt => heads.get(id) ?? estimateHead(id);
@@ -411,6 +420,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         eyes: opts.eyes,
         limbScale: opts.limbScale,
       };
+      if (c.hold?.length) o.hold = Math.min(2, c.hold.length);
       if (sits(c)) o.seatY = plan.setting.seat.height;
       const b = safeBuild(e.spec, o, warnings, c.id);
       if (!c.hold?.length) return { b, yaw: resolved };
@@ -453,7 +463,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true });
 
     // ---- backdrop
-    const sitters: Sitter[] = visible.filter((c) => sits(c) && cast[c.id]?.kind === 'human').map((c) => ({
+    const sitters: Sitter[] = visible.filter((c) => seated(c, cast[c.id])).map((c) => ({
       id: c.id,
       x: xOf(c.id),
       facing: subjects.find((s) => s.id === c.id)?.facing ?? 0,
@@ -494,6 +504,14 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       }
       return sc;
     });
+    // ---- a resting cat beside a counter or desk hops up onto it
+    if (!close)
+      for (const sc of characters) {
+        const c = visible.find((v) => v.id === sc.id)!;
+        if (!isCat(cast[sc.id]) || !c.poses.some((p) => PERCH_POSES.includes(p))) continue;
+        const moved = perch(sc, characters, scenery.surfaces, cam);
+        if (moved) Object.assign(sc, moved);
+      }
     // ---- props standing on surfaces, clear of the characters
     let props: StagedProp[] = [];
     if (plan.props?.length) {
@@ -512,6 +530,50 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     }
     return { cam, backdrop, avoid: scenery.avoid, characters, props, warnings };
   });
+}
+
+/**
+ * Lift a cat onto the nearest table-top surface (counter, desk ...) it is standing beside: within
+ * about a body length, clear of the other characters, and with its head still in the panel.
+ * Returns the moved prims and anchors, or undefined to leave it on the floor.
+ */
+function perch(sc: StagedCharacter, all: readonly StagedCharacter[], surfaces: readonly Surface[], cam: Camera): Pick<StagedCharacter, 'prims' | 'anchors'> | undefined {
+  const bx = boxOf(sc.prims);
+  const w = bx.x1 - bx.x0;
+  const cx = (bx.x0 + bx.x1) / 2;
+  const floor = bx.y1;
+  let best: { dx: number; dy: number } | undefined;
+  for (const sf of surfaces) {
+    if (!PERCH_ON.includes(sf.name) || sf.x1 - sf.x0 < w * 1.05 || sf.y >= floor - 4) continue;
+    const x = Math.max(sf.x0 + w / 2 + 2, Math.min(sf.x1 - w / 2 - 2, cx));
+    const dx = x - cx;
+    if (Math.abs(dx) > w * 1.1) continue;
+    if (x - w / 2 < 2 || x + w / 2 > cam.w - 2) continue;
+    const dy = sf.y - floor;
+    if (bx.y0 + dy < cam.h * 0.06) continue;
+    const box = { x0: bx.x0 + dx, x1: bx.x1 + dx, y0: bx.y0 + dy, y1: bx.y1 + dy };
+    const hits = all.some((o) => {
+      if (o === sc) return false;
+      const b = boxOf(o.prims);
+      return box.x0 < b.x1 - 4 && box.x1 > b.x0 + 4 && box.y0 < b.y1 && box.y1 > b.y0;
+    });
+    if (hits) continue;
+    if (!best || Math.abs(dx) < Math.abs(best.dx)) best = { dx, dy };
+  }
+  if (!best) return undefined;
+  const { dx, dy } = best;
+  const m = (p: Pt): Pt => [p[0] + dx, p[1] + dy];
+  const a = sc.anchors;
+  return {
+    prims: sc.prims.map((p) => ({ ...p, pts: p.pts.map(m) })),
+    anchors: {
+      ...a,
+      mouth: m(a.mouth),
+      headTop: m(a.headTop),
+      head: { ...a.head, cx: a.head.cx + dx, cy: a.head.cy + dy },
+      faceBox: a.faceBox ? { ...a.faceBox, x: a.faceBox.x + dx, y: a.faceBox.y + dy } : null,
+    },
+  };
 }
 
 /** buildCharacter, falling back to fewer poses (then standing) instead of throwing. */

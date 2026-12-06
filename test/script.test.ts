@@ -203,13 +203,13 @@ test(`broken scripts (${BROKEN.length}): exact code, position and a fix`, () => 
 });
 
 test('packs: unknown names become warnings, not errors', () => {
-  const r = parse('use: pets\npanel wide: x\n  pip (loaf, unimpressed): "Mrrp."');
+  const r = parse('use: pets\npanel wide: x\n  pip (zoomies, purring): "Mrrp."');
   assert.deepEqual(errors(r.diagnostics), []);
   assert.deepEqual(r.diagnostics.map((d) => d.code).sort(), ['W-PACK-CHARACTER', 'W-PACK-WORD', 'W-PACK-WORD']);
 });
 
 test('planned vocabulary warns; script definitions resolve', () => {
-  const r = parse('character mia: short\npose loaf: base\n  root: height 0.3\npanel wide: x\n  mia (walking, loaf 0.5, wistful)');
+  const r = parse('character mia: short\npose flop: base\n  root: height 0.3\npanel wide: x\n  mia (kneeling, flop 0.5, wistful)');
   assert.deepEqual(r.diagnostics.map((d) => d.code), ['W-NOT-YET-DRAWN', 'W-NOT-YET-DRAWN']);
   const b = r.ast.panels[0]!.beats[0]!;
   if (b.kind !== 'character') throw new Error('expected a character beat');

@@ -611,7 +611,22 @@ class Pass1 {
     const cap = /^(caption|sfx)\s*:/i.exec(s);
     if (cap) {
       const kind = cap[1]!.toLowerCase() as 'caption' | 'sfx';
-      const text = this.quoted(L, s, cap[0].length, off, `${kind}: "..."`) ?? this.tok(L, '', off + s.length);
+      // `sfx: "SQUEAK" near rubber-duck`: the source hint follows the closing quote.
+      let body = s;
+      let near: Token | undefined;
+      if (kind === 'sfx') {
+        const nm = /(["”])\s*,?\s*near\s+([A-Za-z_][\w-]*)\s*$/i.exec(s);
+        if (nm) {
+          body = s.slice(0, nm.index + 1);
+          near = this.tok(L, nm[2]!, off + nm.index + nm[0].trimEnd().length - nm[2]!.length);
+        } else if (/["”]\s*,?\s*near\s*$/i.test(s)) {
+          const at = s.search(/near\s*$/i);
+          this.d.error('E-MISSING-NEAR', this.at(L, off + at, off + s.length), "'near' needs a character or prop", `write '${s.trimEnd()} rubber-duck' with the id of the sound's source`);
+          body = s.slice(0, s.search(/["”]\s*,?\s*near\s*$/i) + 1);
+        }
+      }
+      const text = this.quoted(L, body, cap[0].length, off, `${kind}: "..."`) ?? this.tok(L, '', off + s.length);
+      if (kind === 'sfx') return near ? { kind, text, near, loc: this.at(L, off, off + s.length) } : { kind, text, loc: this.at(L, off, off + s.length) };
       return { kind, text, loc: this.at(L, off, off + s.length) };
     }
     const idm = IDENT.exec(s);

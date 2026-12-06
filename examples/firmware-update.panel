@@ -10,13 +10,9 @@ character bolt: robot, tall, palette metal teal
   eyes: visor
   part antenna: attach head.top, kind antenna.ball, color accent
 
-pose loaf for quadruped: base
-  root: height 0.3
-  support: tuck 1
-
 panel wide: kitchen, morning
-  bolt (standing, waving, facing left, joyful): "GOOD MORNING, PIP."
-  pip (loaf, profile right, unimpressed)
+  bolt (standing, waving, facing right, joyful): "GOOD MORNING, PIP."
+  pip (loaf, profile left, unimpressed)
 
 panel medium: kitchen
   bolt (crouched, pointing at pip, curious): "Installing: CAT.LANGUAGE"

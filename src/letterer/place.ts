@@ -1,7 +1,8 @@
 import type { Pt } from '../core/geom.ts';
 import { len, norm, sub } from '../core/geom.ts';
 import type { Body, Box, TailGeom } from './shapes.ts';
-import { bodiesOverlap, bodyNorm, boxIntrusion, envelopeSamples, radiusAt } from './shapes.ts';
+import { bodiesNear, bodiesOverlap, bodyNorm, boxIntrusion, radiusAt, ringOf } from './shapes.ts';
+import type { SfxSet } from './sfx.ts';
 import type { TextLayout } from './text.ts';
 import type { BalloonKind, BalloonRequest, Speaker } from './types.ts';
 
@@ -20,6 +21,10 @@ export interface Variant {
   cost: number;
   /** SFX rotation, degrees. */
   angle: number;
+  /** Envelope offsets, filled in on first use (see ringOf). */
+  ring?: Float64Array;
+  /** SFX only: the letters, set one by one. */
+  sfx?: SfxSet;
 }
 
 export interface Item {
@@ -31,6 +36,11 @@ export interface Item {
   link: number;
   levels: Variant[][];
   level: number;
+  /**
+   * For a linked pair: the tail leaves the follow-on balloon instead of the first one (set when
+   * the first balloon's tail would run through the follow-on's only room).
+   */
+  tailLast?: boolean;
 }
 
 export interface Placement {
@@ -40,6 +50,14 @@ export interface Placement {
   tail: TailGeom | null;
   hard: number;
   soft: number;
+  /** Earlier balloons this one would be read before (see readsBefore). */
+  order: number;
+  /** The reading-order part of `soft`. */
+  orderSoft: number;
+  /** Points along the tail (crossing tests). */
+  tailPts?: Pt[] | null;
+  /** A follow-on balloon placed apart from the one it continues (no room for a link): it gets its own tail. */
+  unlinked?: boolean;
 }
 
 export interface Env {
@@ -49,9 +67,23 @@ export interface Env {
   size: number;
   faces: { id: string; box: Box }[];
   /** Head silhouettes; `solid` when small enough in the panel to be kept clear entirely. */
-  heads: { id: string; head: Head; solid: boolean }[];
+  heads: { id: string; head: Head; solid: boolean; samples?: Pt[] }[];
   avoid: Box[];
   items: Item[];
+  /** Three or more speakers or four or more balloons: search wider. */
+  crowded?: boolean;
+  /** How strongly earlier balloons are pulled up to leave room below (raised when order breaks). */
+  rise?: number;
+}
+
+/**
+ * Would a balloon at `b` be read before the earlier balloon `a`? Readers go left to right, top to
+ * bottom: `b` is read first if its top is clearly higher and it sits to the left, or if it lies
+ * entirely above `a`.
+ */
+export function readsBefore(b: Body, a: Body, size: number): boolean {
+  const higher = b.cy - b.B < a.cy - a.B - size * 0.4;
+  return (higher && b.cx < a.cx) || b.cy + b.B * 0.5 < a.cy - a.B;
 }
 
 const inflate = (b: Box, m: number): Box => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m });
@@ -153,33 +185,80 @@ export function tailFor(sp: Speaker, body: Body, size: number): TailGeom & { L: 
 }
 
 function makeBody(it: Item, v: Variant, cx: number, cy: number): Body {
-  return { kind: it.kind, cx, cy, A: v.A, B: v.B, n: v.n, rect: v.rect, iA: v.iA, iB: v.iB };
+  v.ring ??= ringOf(v);
+  return { kind: it.kind, cx, cy, A: v.A, B: v.B, n: v.n, rect: v.rect, iA: v.iA, iB: v.iB, ring: v.ring };
 }
+
+/** Does the body's box (grown by m) touch the box? A cheap reject before sampled tests. */
+const nearBox = (b: Body, x0: number, y0: number, x1: number, y1: number, m: number): boolean =>
+  b.cx + b.A + m > x0 && b.cx - b.A - m < x1 && b.cy + b.B + m > y0 && b.cy - b.B - m < y1;
 
 function inPanel(b: Body, env: Env): boolean {
   const m = env.margin;
   return b.cx - b.A >= m - 0.01 && b.cx + b.A <= env.W - m + 0.01 && b.cy - b.B >= m - 0.01 && b.cy + b.B <= env.H - m + 0.01;
 }
 
-/** Score one candidate against the balloons already placed. Lower is better. */
-export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Variant, cx: number, cy: number, extra = 0): Placement {
+/** The part of a candidate's score that doesn't depend on other balloons: the same in every beam state and round. */
+interface Static {
+  body: Body;
+  tail: (TailGeom & { L: number; target: Pt; headExit: number }) | null;
+  /** Points along the tail, for crossing tests against other balloons. */
+  tailPts: Pt[] | null;
+  hard: number;
+  soft: number;
+}
+
+/** Static scores per variant, keyed by position and whether the item has a tail. */
+const staticCache = new WeakMap<Variant, Map<number, Static>>();
+
+function staticOf(env: Env, it: Item, v: Variant, cx: number, cy: number): Static {
+  const tailed = !!it.speaker && (it.link < 0) !== !!it.tailLast && it.kind !== 'caption' && it.kind !== 'sfx';
+  let m = staticCache.get(v);
+  if (!m) staticCache.set(v, (m = new Map()));
+  // Positions to 1/64 px; panels stay well under 4096 px, so the key is an exact integer.
+  const key = (Math.round(cx * 64) * 262144 + Math.round(cy * 64)) * 2 + (tailed ? 1 : 0);
+  let st = m.get(key);
+  if (!st) m.set(key, (st = evalStatic(env, it, v, cx, cy, tailed)));
+  return st;
+}
+
+function evalStatic(env: Env, it: Item, v: Variant, cx: number, cy: number, tailed: boolean): Static {
   const s = env.size;
   const body = makeBody(it, v, cx, cy);
   let hard = 0;
-  let soft = v.cost + extra;
+  let soft = v.cost;
   const faceGap = s * 0.35;
   for (const f of env.faces) {
     const d = boxIntrusion(body, f.box, faceGap);
     if (d > 0) hard += 1 + 10 * d;
   }
+  const sfx = it.kind === 'sfx';
   for (const a of env.avoid) {
     const d = boxIntrusion(body, a, s * 0.25);
-    if (d > 0) hard += 1 + 10 * d;
+    // Sound effects are lettered over the art, just not over faces: props are soft for them.
+    if (d > 0) {
+      if (sfx) soft += 60 * d;
+      else hard += 1 + 10 * d;
+    }
+  }
+  const near = it.req.near;
+  if (sfx && near) {
+    // Next to the source, preferably above or beside it (sound rises).
+    const gx = Math.max(0, near.x - (cx + v.A), cx - v.A - (near.x + near.w));
+    const gy = Math.max(0, near.y - (cy + v.B), cy - v.B - (near.y + near.h));
+    soft += 2.2 * Math.hypot(gx, gy) + 1.2 * Math.max(0, cy - (near.y + near.h * 0.4));
+    // Mostly on top of the source hides it.
+    const ox = Math.max(0, Math.min(cx + v.A, near.x + near.w) - Math.max(cx - v.A, near.x));
+    const oy = Math.max(0, Math.min(cy + v.B, near.y + near.h) - Math.max(cy - v.B, near.y));
+    soft += (90 * ox * oy) / Math.max(1, near.w * near.h);
   }
   for (const h of env.heads) {
+    const hd = h.head;
+    if (!nearBox(body, hd.cx - hd.rx, hd.cy - hd.ry, hd.cx + hd.rx, hd.cy + hd.ry, s * 0.3)) continue;
     let hits = 0;
-    for (const q of headSamples(h.head)) if (bodyNorm(body, q, s * 0.3) < 1) hits++;
-    if (inHead(h.head, [cx, cy])) hits += 20;
+    h.samples ??= headSamples(hd);
+    for (const q of h.samples) if (bodyNorm(body, q, s * 0.3) < 1) hits++;
+    if (inHead(hd, [cx, cy])) hits += 20;
     if (hits) {
       if (h.solid) hard += 0.5 + hits * 0.1;
       else soft += 12 * hits;
@@ -187,23 +266,28 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
   }
   // Bodies are soft obstacles: a balloon on someone's torso hides the acting, and on another
   // character's torso its tail reads as theirs. (Close-ups, where bodies fill the panel, skip this.)
-  const env28 = envelopeSamples(body, 20);
+  const ring = body.ring!;
   for (const h of env.heads) {
     if (!h.solid) continue;
     const bb = bodyBox(h.head, env.H);
+    if (!nearBox(body, bb.x, bb.y, bb.x + bb.w, bb.y + bb.h, 0)) continue;
     let hits = inBox([cx, cy], bb) ? 3 : 0;
-    for (const q of env28) if (inBox(q, bb)) hits++;
+    // Ring points inside the torso box (scaled to the old 20-point count).
+    let inside = 0;
+    for (let i = 0; i < ring.length; i += 2) if (inBox([cx + ring[i]!, cy + ring[i + 1]!], bb)) inside++;
+    hits += (inside * 20) / (ring.length / 2);
     if (hits) soft += (it.speaker && it.speaker.id === h.id ? 2.5 : 7) * hits;
   }
   let tail: (TailGeom & { L: number; target: Pt; headExit: number }) | null = null;
   const sp = it.speaker;
-  const tailed = sp && it.link < 0 && it.kind !== 'caption' && it.kind !== 'sfx';
   if (tailed && sp) {
     tail = tailFor(sp, body, s);
     const L = tail.L;
-    const Lmin = s * (it.kind === 'thought' ? 2.4 : 1.3);
-    const Lgood = s * (it.kind === 'thought' ? 4 : 3);
-    soft += L < Lmin ? 8 * (Lmin - L) : 0.9 * Math.max(0, L - Lgood) + 0.12 * L;
+    // A thought needs room for its bubble trail; speech just a short tail.
+    const thought = it.kind === 'thought';
+    const Lmin = s * (thought ? 2.7 : 1.3);
+    const Lgood = s * (thought ? 4.2 : 3);
+    soft += L < Lmin ? (thought ? 14 : 8) * (Lmin - L) : 0.9 * Math.max(0, L - Lgood) + 0.12 * L;
     // Approach from the face side: if the head lies between balloon and mouth, the tail would
     // end at the back of the head.
     soft += 1.6 * tail.headExit;
@@ -233,34 +317,66 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
     // Prefer the space above and beside the speaker's head.
     const ref = sp.mouthVisible ? sp.mouth : sp.headTop;
     soft += 1.4 * Math.max(0, cy - sp.headTop[1]) + 0.8 * Math.max(0, cy + v.B - ref[1]);
+    // Wholly below the speaker's mouth: the balloon reads as an afterthought, or as someone else's.
+    if (cy - v.B > ref[1]) soft += 90;
   }
-  soft += 0.04 * (cy - v.B);
+  if (!(sfx && near)) soft += 0.04 * (cy - v.B);
+  return { body, tail, tailPts: tail ? segSamples(tail.base, tail.tip, 8, 0.15, 1) : null, hard, soft };
+}
+
+/** Score one candidate against the balloons already placed. Lower is better. */
+export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Variant, cx: number, cy: number, extra = 0): Placement {
+  const s = env.size;
+  const st = staticOf(env, it, v, cx, cy);
+  const { body, tail, tailPts } = st;
+  let hard = st.hard;
+  let soft = st.soft + extra;
+  const sfx = it.kind === 'sfx';
+  // Earlier balloons go higher, leaving room below for the ones read after them.
+  if (!sfx && it.kind !== 'caption') {
+    let later = 0;
+    for (let j = it.idx + 1; j < env.items.length; j++) {
+      const o = env.items[j]!;
+      if (o.kind !== 'sfx' && o.kind !== 'caption' && o.link !== j - 1) later++;
+    }
+    soft += (env.rise ?? 0.3) * later * (cy - v.B);
+  }
   const order = it.kind === 'sfx' ? 0.25 : 1;
   const gapOrder = s * 0.4;
+  let outOfOrder = 0;
+  let orderSoft = 0;
   for (const p of placed) {
     const other = env.items[p.item]!;
     const pb = p.body;
     const hits = bodiesOverlap(body, pb, s * 0.45);
     if (hits) hard += 1 + hits * 0.1;
-    else if (bodiesOverlap(body, pb, s * 1.1)) soft += 15;
+    else if (bodiesNear(body, pb, s * 1.1)) soft += 15;
     // Reading order: an earlier balloon sits higher (and a later one never up and to the left).
     const pOrder = other.kind === 'sfx' ? 0.25 : 1;
     const w = Math.min(order, pOrder);
     const dy = (cy - v.B) - (pb.cy - pb.B);
-    if (dy < gapOrder) {
-      soft += w * 7 * (gapOrder - dy);
+    // A linked follow-on may sit level with, and right of, the balloon it continues.
+    const linkedTo = it.link === p.item;
+    if (dy < gapOrder && !(linkedTo && cx > pb.cx && dy >= 0)) {
+      orderSoft += w * 7 * (gapOrder - dy);
     }
+    // A follow-on never starts higher than the balloon it continues.
+    if (linkedTo && dy < -0.5) orderSoft += 450;
     // Same row or higher, and to the left: read first. Only clearly lower is safe on the left.
-    if (cx < pb.cx - Math.min(pb.A, v.A) * 0.3 && cy - v.B < pb.cy) soft += w * 450;
+    if (cx < pb.cx - Math.min(pb.A, v.A) * 0.3 && cy - v.B < pb.cy) orderSoft += w * 450;
+    if (w === 1 && readsBefore(body, pb, s)) outOfOrder++;
     // Tail crossings.
-    if (tail) {
-      for (const q of segSamples(tail.base, tail.tip, 8, 0.15, 1)) if (bodyNorm(pb, q, 2) < 1) { hard += 1; break; }
+    if (tail && tailPts) {
+      if (nearBox(pb, Math.min(tail.base[0], tail.tip[0]), Math.min(tail.base[1], tail.tip[1]), Math.max(tail.base[0], tail.tip[0]), Math.max(tail.base[1], tail.tip[1]), 2))
+        for (const q of tailPts) if (bodyNorm(pb, q, 2) < 1) { hard += 1; break; }
       if (p.tail && segsCross(tail.base, tail.tip, p.tail.base, p.tail.tip)) hard += 1;
     }
-    if (p.tail) {
-      for (const q of segSamples(p.tail.base, p.tail.tip, 8, 0.15, 1)) if (bodyNorm(body, q, 2) < 1) { hard += 1; break; }
+    if (p.tail && p.tailPts) {
+      if (nearBox(body, Math.min(p.tail.base[0], p.tail.tip[0]), Math.min(p.tail.base[1], p.tail.tip[1]), Math.max(p.tail.base[0], p.tail.tip[0]), Math.max(p.tail.base[1], p.tail.tip[1]), 2))
+        for (const q of p.tailPts) if (bodyNorm(body, q, 2) < 1) { hard += 1; break; }
     }
   }
+  soft += orderSoft;
   if (it.link >= 0) {
     const prev = placed.find((p) => p.item === it.link);
     if (prev) {
@@ -268,17 +384,27 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
       const dir = norm(sub([cx, cy], [prev.body.cx, prev.body.cy]));
       const gap = d - radiusAt(prev.body, dir[0], dir[1]) - radiusAt(body, -dir[0], -dir[1]);
       soft += 3 * Math.abs(gap - s * 0.9);
-      // A follow-on balloon reads best below or to the right.
+      // A follow-on balloon reads best below or to the right, never lower-left.
       if (cx < prev.body.cx) soft += 0.5 * (prev.body.cx - cx);
     }
   }
-  return { item: it.idx, v, body, tail: tail ? { base: tail.base, tip: tail.tip } : null, hard, soft };
+  return { item: it.idx, v, body, tail: tail ? { base: tail.base, tip: tail.tip } : null, hard, soft, order: outOfOrder, orderSoft, tailPts };
 }
 
 const total = (p: Placement): number => p.soft + 1000 * p.hard;
 
+/** Grid candidates depend only on the variant (and the panel), so build them once per variant. */
+const gridCache = new WeakMap<Variant, { c: Pt; extra: number }[]>();
+
 /** Candidate centres for an item at a variant. */
 function candidates(env: Env, placed: readonly Placement[], it: Item, v: Variant, step: number): { c: Pt; extra: number }[] {
+  if (it.link >= 0 && placed.some((p) => p.item === it.link)) return gridCandidates(env, placed, it, v, step);
+  let g = gridCache.get(v);
+  if (!g) gridCache.set(v, (g = gridCandidates(env, placed, it, v, step)));
+  return g;
+}
+
+function gridCandidates(env: Env, placed: readonly Placement[], it: Item, v: Variant, step: number): { c: Pt; extra: number }[] {
   const m = env.margin;
   const out: { c: Pt; extra: number }[] = [];
   const x0 = m + v.A, x1 = env.W - m - v.A, y0 = m + v.B, y1 = env.H - m - v.B;
@@ -299,14 +425,15 @@ function candidates(env: Env, placed: readonly Placement[], it: Item, v: Variant
     const prev = placed.find((p) => p.item === it.link);
     if (prev) {
       const pc: Pt = [prev.body.cx, prev.body.cy];
-      for (let a = -30; a <= 210; a += 10) {
+      // Right of the first balloon through straight below it; never to the lower left.
+      for (let a = 0; a <= 90; a += 10) {
         const r = (a * Math.PI) / 180;
         const dir: Pt = [Math.cos(r), Math.sin(r)];
         for (const g of [0.6, 0.9, 1.3]) {
           const tmp = { A: v.A, B: v.B, n: v.n, rect: v.rect };
           const dd = radiusAt(prev.body, dir[0], dir[1]) + g * env.size + radiusAt(tmp, -dir[0], -dir[1]);
           const c: Pt = [pc[0] + dir[0] * dd, pc[1] + dir[1] * dd];
-          if (c[0] >= x0 - 0.01 && c[0] <= x1 + 0.01 && c[1] >= y0 - 0.01 && c[1] <= y1 + 0.01) out.push({ c, extra: 0 });
+          if (c[0] >= x0 - 0.01 && c[0] <= x1 + 0.01 && c[1] >= y0 - 0.01 && c[1] <= y1 + 0.01 && c[0] >= pc[0] - 0.5) out.push({ c, extra: 0 });
         }
       }
       if (out.length) return out;
@@ -331,7 +458,7 @@ interface State {
  * Small deterministic beam search: items in reading order, each tried at every candidate
  * position and wrap variant; the best few partial layouts survive to the next item.
  */
-export function search(env: Env, beam = 8, perState = 8): Placement[] {
+export function search(env: Env, beam = env.crowded ? 12 : 8, perState = env.crowded ? 10 : 8): Placement[] {
   const step = Math.max(6, Math.min(14, Math.min(env.W, env.H) / 26));
   let states: State[] = [{ placed: [], score: 0 }];
   for (const it of env.items) {
@@ -339,11 +466,18 @@ export function search(env: Env, beam = 8, perState = 8): Placement[] {
     for (const st of states) {
       const scored: { p: Placement; c: Pt; extra: number }[] = [];
       const vs = it.levels[it.level]!;
-      for (const v of vs) {
-        for (const { c, extra } of candidates(env, st.placed, it, v, step)) {
-          scored.push({ p: evaluate(env, st.placed, it, v, c[0], c[1], extra), c, extra });
+      const tryItem = (item: Item): void => {
+        for (const v of vs) {
+          for (const { c, extra } of candidates(env, st.placed, item, v, step)) {
+            const p = evaluate(env, st.placed, item, v, c[0], c[1], extra);
+            if (item !== it) p.unlinked = true;
+            scored.push({ p, c, extra });
+          }
         }
-      }
+      };
+      tryItem(it);
+      // No room right of or below the balloon it continues: place it on its own, with a tail.
+      if (it.link >= 0 && !scored.some((q) => q.p.hard === 0)) tryItem({ ...it, link: -1, tailLast: false });
       if (!scored.length) {
         // Too big for the panel at this level: centre it and report it as a hard failure.
         const v = vs[0]!;
@@ -354,21 +488,62 @@ export function search(env: Env, beam = 8, perState = 8): Placement[] {
       }
       scored.sort((a, b) => total(a.p) - total(b.p) || a.c[1] - b.c[1] || a.c[0] - b.c[0]);
       const picked: { p: Placement; c: Pt; extra: number }[] = [];
+      // A balloon whose next line links to it must leave that follow-on a clear spot to its
+      // right or below; check the most promising candidates before keeping them.
+      const follower = env.items[it.idx + 1];
+      const roomFor = follower && follower.link === it.idx
+        ? (p: Placement): boolean => {
+            const fv = follower.levels[follower.level]![0];
+            if (!fv) return true;
+            const pl = [...st.placed, p];
+            return candidates(env, pl, follower, fv, step).some(({ c }) => {
+              const q = evaluate(env, pl, follower, fv, c[0], c[1]);
+              return q.hard === 0 && q.orderSoft < 1;
+            });
+          }
+        : null;
+      let checked = 0;
       for (const s of scored) {
         if (picked.length >= perState) break;
         if (picked.some((q) => len(sub(q.c, s.c)) < step * 2.5)) continue;
+        if (roomFor && s.p.hard === 0 && checked < 60) {
+          checked++;
+          if (!roomFor(s.p)) continue;
+        }
         picked.push(s);
+      }
+      // Every promising spot is boxed in: keep the best anyway (the follow-on goes on its own).
+      if (!picked.length && scored.length) picked.push(scored[0]!);
+      // And the best spot for every wrap in each third of the panel: a costlier shape or spot now
+      // can leave room for the balloons read after it.
+      if (it.idx < env.items.length - 1) {
+        const zoneOf = (p: Placement): number => Math.max(0, Math.min(2, Math.floor((3 * p.body.cx) / env.W)));
+        const have = new Set(picked.map((q) => `${it.levels[it.level]!.indexOf(q.p.v)}:${zoneOf(q.p)}`));
+        const tried = new Map<string, number>();
+        for (const s of scored) {
+          if (s.p.hard > 0) continue;
+          const key = `${it.levels[it.level]!.indexOf(s.p.v)}:${zoneOf(s.p)}`;
+          if (have.has(key)) continue;
+          const n = tried.get(key) ?? 0;
+          if (n >= 4) continue;
+          tried.set(key, n + 1);
+          if (roomFor && !roomFor(s.p)) continue;
+          have.add(key);
+          picked.push(s);
+        }
       }
       for (const s of picked) {
         // Local refinement on a finer grid (not for captions, which hug the edges).
         let best = s.p;
-        if (it.kind !== 'caption' && it.link < 0) {
+        const item = s.p.unlinked ? { ...it, link: -1, tailLast: false } : it;
+        if (it.kind !== 'caption' && item.link < 0) {
           const f = step / 3;
           for (let dy = -2; dy <= 2; dy++) {
             for (let dx = -2; dx <= 2; dx++) {
               if (!dx && !dy) continue;
               const c: Pt = [s.c[0] + dx * f, s.c[1] + dy * f];
-              const p = evaluate(env, st.placed, it, s.p.v, c[0], c[1], s.extra);
+              const p = evaluate(env, st.placed, item, s.p.v, c[0], c[1], s.extra);
+              if (s.p.unlinked) p.unlinked = true;
               if (inPanel(p.body, env) && total(p) < total(best)) best = p;
             }
           }
@@ -377,7 +552,27 @@ export function search(env: Env, beam = 8, perState = 8): Placement[] {
       }
     }
     next.sort((a, b) => a.score - b.score);
-    states = next.slice(0, beam);
+    // Keep the beam diverse: the best state for each wrap of this item in each third of the panel
+    // survives, so a costlier shape or spot that leaves room for later balloons is still around
+    // to prove it; the last places go to the best remaining states.
+    const kept: State[] = [];
+    const groups = new Map<Variant, Set<number>>();
+    for (const st of next) {
+      if (kept.length >= beam - 2) break;
+      const last = st.placed[st.placed.length - 1]!;
+      const zone = Math.max(0, Math.min(2, Math.floor((3 * last.body.cx) / env.W)));
+      let g = groups.get(last.v);
+      if (!g) groups.set(last.v, (g = new Set()));
+      if (g.has(zone)) continue;
+      g.add(zone);
+      kept.push(st);
+    }
+    for (const st of next) {
+      if (kept.length >= beam) break;
+      if (!kept.includes(st)) kept.push(st);
+    }
+    kept.sort((a, b) => a.score - b.score);
+    states = kept;
   }
   return states[0]!.placed;
 }

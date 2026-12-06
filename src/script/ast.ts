@@ -115,9 +115,11 @@ export interface CaptionBeat {
   loc: Loc;
 }
 
+/** `sfx: "CRASH"`, or `sfx: "SQUEAK" near rubber-duck` to letter it by its source (a character or prop). */
 export interface SfxBeat {
   kind: 'sfx';
   text: Token;
+  near?: Token;
   loc: Loc;
 }
 

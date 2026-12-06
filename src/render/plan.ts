@@ -3,7 +3,7 @@
  * mention, and one PanelPlan per panel (filtered poses, built-in emotions, look and view).
  * Everything the engine can't draw yet becomes a warning, never an exception.
  */
-import { CAST, EMOTIONS, FACE_PARAM_NAMES, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
+import { CAST, CAT_POSES, EMOTIONS, FACE_PARAM_NAMES, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
 import type { CastEntry, CharPlan, PropPlacement, Setting } from '../pencils/index.ts';
 import type { CharacterBeat, EmotionBlock, Panel, Script, SizeWord } from '../script/index.ts';
 
@@ -92,10 +92,9 @@ export function planScript(ast: Script): Plan {
   // ---- cast
   const cast: Record<string, CastEntry> = {};
   for (const c of ast.characters) {
-    const r = specFromShorthand(c.id.value, c.traits.map((t) => t.words));
+    const fields = c.fields.map((f) => ({ key: f.key, name: f.name, items: f.items.map((w) => w.words) }));
+    const r = specFromShorthand(c.id.value, c.traits.map((t) => t.words), fields);
     for (const w of r.warnings) warnOnce(w);
-    if (r.kind === 'human' && c.fields.length)
-      warnOnce(`character '${c.id.value}': detail lines (${c.fields.map((f) => f.key).join(', ')}) aren't applied yet`);
     cast[c.id.value] = r;
   }
   const order: string[] = [];
@@ -103,7 +102,7 @@ export function planScript(ast: Script): Plan {
   for (const id of order) {
     if (cast[id]) continue;
     const ref = CAST[id];
-    if (ref) cast[id] = { kind: 'human', spec: ref, warnings: [] };
+    if (ref) cast[id] = { kind: 'figure', spec: ref, warnings: [] };
   }
 
   const emotionsOf = emotionExpander(ast.emotions, warnOnce);
@@ -144,11 +143,15 @@ export function planScript(ast: Script): Plan {
         continue;
       }
       c = { id, poses: [], emotions: [], speaks: !!b.text, firstLine: line };
+      const entry = cast[id];
+      const isCat = entry?.kind === 'figure' && entry.spec.rig === 'cat';
       for (const it of b.items) {
         if (it.kind === 'pose') {
-          if (POSES[it.name]) {
+          if (POSES[it.name] || (isCat && CAT_POSES[it.name])) {
             c.poses.push(it.name);
             if (it.target) c.pointAt = it.target.value;
+          } else if (CAT_POSES[it.name]) {
+            warnOnce(`panel ${pi + 1}: '${it.name}' is a cat pose; ${id} isn't a cat, so it's skipped`);
           } else if (customPoses.has(it.name)) {
             warnOnce(`pose '${it.name}' is defined in the script but custom poses aren't drawn yet; skipped`);
           } // planned poses: the parser already warned (they render as standing)
@@ -168,7 +171,7 @@ export function planScript(ast: Script): Plan {
         }
       }
       const key = `${setting.room}#${id}`;
-      const base = c.poses.find((n) => POSES[n]?.layer === 'base');
+      const base = c.poses.find((n) => (POSES[n] ?? CAT_POSES[n])?.layer === 'base');
       if (base) lastBase.set(key, base);
       else if (!b.items.some((it) => it.kind === 'pose') && lastBase.has(key)) c.poses.unshift(lastBase.get(key)!);
       chars.push(c);

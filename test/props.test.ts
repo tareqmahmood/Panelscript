@@ -148,8 +148,8 @@ test('definitions: a script prop overrides a built-in with a warning; unsafe SVG
 // ---- staging ------------------------------------------------------------------------------------
 
 const cast: Record<string, CastEntry> = {
-  priya: { kind: 'human', spec: CAST.priya!, warnings: [] },
-  kenji: { kind: 'human', spec: CAST.kenji!, warnings: [] },
+  priya: { kind: 'figure', spec: CAST.priya!, warnings: [] },
+  kenji: { kind: 'figure', spec: CAST.kenji!, warnings: [] },
 };
 const lib = (...ids: string[]): Map<string, PropAsset> => new Map(ids.map((id) => [id, builtinProp(id)!]));
 const ch = (id: string, poses: string[], extra: Partial<CharPlan> = {}): CharPlan => ({ id, poses, emotions: [], speaks: true, ...extra });

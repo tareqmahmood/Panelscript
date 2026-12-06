@@ -64,7 +64,11 @@ example in `examples/`.
   Natural hair colours (dyed only when written). Snapshot tests: `npm run test:update` after a visual check.
 - M5 done: props (`src/props`, 12 built-ins; `prop x: <svg>`, `holding x`, `prop x on desk`), inked
   in house style, side views, Letterer avoids them. Syntax: data-model.md §6a.
-  Open: no forearm-forward "holding" pose (props held at hip); props can't sit in front of characters.
+  Open: props can't sit in front of characters.
+- M6 done: Letterer polish (balloon shrink not font, linked balloons, `sfx: "X" near who|prop`, whisper/
+  shout/thought distinct, widow-free wraps, ~100 ms/panel).
+- M7 done: cat rig (8 views, loaf/pounce..., coats, ear emotions), robot rig (screen faces, wheels),
+  `holding` pose. Other animals still get a placeholder.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
@@ -72,8 +76,6 @@ example in `examples/`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 ## Milestones left
-6. Letterer polish: crowded panels, linked balloons, SFX; judged by eye, not against other tools.
-7. Non-human rigs (cat, robot) and custom styles in scripts. In scope for v1.
 8. Packs and galleries: style and character packs, each with a generated gallery sheet.
 9. Playground on GitHub Pages: textarea editor, instant re-render, gallery with scripts.
 10. Claude Code skill: SKILL.md documenting the script format and render-look-fix loop.

@@ -32,9 +32,12 @@ export interface LimbPose {
    * Put the hand somewhere on the body (two-bone IK from the shoulder, in 3D, so it reads in every
    * view): 'face' (palm over the eyes), 'chin', 'hip' (hand on the hip, elbow out), 'desk'
    * (forearm level in front, at desk height), 'elbow' (the other arm's elbow, arms folded under a
-   * thinking hand). `pole` is the body-frame direction the elbow bends toward (x mirrored per side).
+   * thinking hand), 'present' (forearm forward at chest height, the hand holding something out),
+   * 'present-low' (the second hand when holding two things: a little lower and nearer the body,
+   * so the two props don't overlap in profile). `pole` is the body-frame direction the elbow bends
+   * toward (x mirrored per side).
    */
-  reach?: { at: 'face' | 'chin' | 'hip' | 'desk' | 'elbow'; pole: [number, number, number] };
+  reach?: { at: 'face' | 'chin' | 'hip' | 'desk' | 'elbow' | 'present' | 'present-low'; pole: [number, number, number] };
   /** Hindlimb only: the other leg's angles when the legs differ (running). */
   alt?: { upper?: LimbAngles; lower?: LimbAngles };
 }
@@ -58,6 +61,10 @@ export interface PoseDef {
 }
 
 const a = (swing: number, spread: number): LimbAngles => ({ swing, spread });
+
+/** Holding something out: forearm forward at chest height, elbow down by the side, hand presenting. */
+export const HOLD_LIMB: LimbPose = { reach: { at: 'present', pole: [0.3, 1, -0.35] }, hand: 'fist' };
+const HOLD_LIMB_LOW: LimbPose = { reach: { at: 'present-low', pole: [0.35, 1, -0.3] }, hand: 'fist' };
 
 export const POSES: Readonly<Record<string, PoseDef>> = {
   standing: {
@@ -159,6 +166,8 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
     limbs: { 'forelimb.both': { reach: { at: 'desk', pole: [0.35, 1, -0.4] }, hand: 'fist' } },
     add: { 'head.pitch': 8, 'spine.lean': 6 },
   },
+  /** `holding X` uses this on a free arm automatically (applyHolding), so props aren't held at the hip. */
+  holding: { layer: 'gesture', limbs: { 'forelimb.primary': HOLD_LIMB } },
 };
 
 export const POSE_NAMES = Object.keys(POSES);
@@ -168,6 +177,8 @@ export interface ResolvedPose {
   limbs: Record<LimbChannel, LimbPose>;
   add: Record<AddChannel, number>;
   names: string[];
+  /** Which gesture moves each arm (arms not listed are free). */
+  owner: Partial<Record<LimbChannel, string>>;
 }
 
 /** Compose poses by layer (base, then modifiers summed, then gestures), so text order never matters. */
@@ -209,8 +220,26 @@ export function composePose(names: readonly string[]): ResolvedPose {
   }
   add['hips.crouch'] = Math.min(1, add['hips.crouch']);
   add['legs.cross'] = Math.min(1, add['legs.cross']);
-  return { support: base.support ?? 'stand', limbs, add, names: defs.map(([n]) => n) };
+  return { support: base.support ?? 'stand', limbs, add, names: defs.map(([n]) => n), owner };
 }
+
+/**
+ * Props in hand: free arms (no gesture on them) take the holding pose, so a held prop is shown
+ * at chest height instead of hanging at the hip. One prop: the primary arm if free, else the other.
+ * Two: both free arms (the second a little lower). Arms a gesture uses keep the gesture.
+ */
+export function applyHolding(pose: ResolvedPose, count: number): void {
+  const free = (['forelimb.primary', 'forelimb.other'] as const).filter((ch) => !pose.owner[ch] || pose.owner[ch] === 'holding');
+  if (count <= 0 || !free.length) return;
+  const use = free.slice(0, Math.min(count, 2));
+  use.forEach((ch, i) => {
+    pose.limbs[ch] = { ...(i === 0 ? HOLD_LIMB : HOLD_LIMB_LOW) };
+    pose.owner[ch] = 'holding';
+  });
+}
+
+/** Gestures that leave an arm free to hold a prop (the holding pose itself). */
+export const HOLDS_FREE: ReadonlySet<string> = new Set(['holding']);
 
 /** Whether a pose list sits (a sitting base, or a gesture that prefers sitting with no base given). */
 export function poseSupport(names: readonly string[]): 'stand' | 'sit' {

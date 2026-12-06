@@ -7,7 +7,9 @@ import { unknown } from './vocab.ts';
  * skew  one-sided smirk/brow; blush; mw mouth width (-1 narrow "o" .. +1 wide);
  * wob   mouth wobble: a wavy line when closed; an open mouth with little curve becomes a
  *       clenched-teeth grimace ("oh no... wait");
- * sweat sweat drops at the temple (nervous, horrified, embarrassed).
+ * sweat sweat drops at the temple (nervous, horrified, embarrassed);
+ * ears  ear angle, read only by rigs with ears that move (cats): -1 flat back (annoyed, scared),
+ *       0 relaxed, +1 pricked forward (curious, surprised).
  */
 export interface FaceParams {
   brow: number;
@@ -24,9 +26,10 @@ export interface FaceParams {
   mw: number;
   wob: number;
   sweat: number;
+  ears: number;
 }
 
-const e = (p: Omit<FaceParams, 'mw' | 'wob' | 'sweat'> & { mw?: number; wob?: number; sweat?: number }): FaceParams => ({ mw: 0, wob: 0, sweat: 0, ...p });
+const e = (p: Omit<FaceParams, 'mw' | 'wob' | 'sweat' | 'ears'> & { mw?: number; wob?: number; sweat?: number; ears?: number }): FaceParams => ({ mw: 0, wob: 0, sweat: 0, ears: 0, ...p });
 
 /**
  * Each emotion has a signature that reads in every view, profile included (where only one eye,
@@ -40,21 +43,23 @@ const e = (p: Omit<FaceParams, 'mw' | 'wob' | 'sweat'> & { mw?: number; wob?: nu
  *   sad       inner brow ends up, droopy lids looking down, deep closed frown
  *   embarrassed  blush, eyes glancing down and away, small wobbly smile, a sweat drop
  *   curious   one brow up, eyes a little wide glancing aside, small "o" mouth
+ *   unimpressed  flat heavy lids, a side glance, a flat mouth pulled to one side
  */
 export const EMOTIONS: Readonly<Record<string, FaceParams>> = {
   neutral: e({ brow: 0.0, browH: 0.0, lid: 1.0, wide: 0.0, happy: 0.0, px: 0.0, py: 0.0, mc: 0.15, mo: 0.0, skew: 0.0, blush: 0.0 }),
-  tired: e({ brow: 0.45, browH: -0.4, lid: 0.45, wide: 0.0, happy: 0.0, px: 0.0, py: 0.6, mc: -0.45, mo: 0.0, skew: 0.15, blush: 0.0 }),
+  tired: e({ ears: -0.3, brow: 0.45, browH: -0.4, lid: 0.45, wide: 0.0, happy: 0.0, px: 0.0, py: 0.6, mc: -0.45, mo: 0.0, skew: 0.15, blush: 0.0 }),
   smug: e({ brow: -0.4, browH: 0.0, lid: 0.5, wide: 0.0, happy: 0.0, px: 0.45, py: 0.0, mc: 0.65, mo: 0.0, skew: 1.0, blush: 0.0 }),
   amused: e({ brow: 0.2, browH: 0.4, lid: 0.75, wide: 0.0, happy: 0.4, px: 0.0, py: 0.0, mc: 0.9, mo: 0.35, skew: 0.2, blush: 0.5 }),
-  horrified: e({ brow: 1.0, browH: 1.0, lid: 1.0, wide: 1.0, happy: 0.0, px: 0.0, py: 0.0, mc: -0.85, mo: 1.0, skew: 0.0, blush: 0.0, mw: -0.1, wob: 0.85, sweat: 0.9 }),
-  joyful: e({ brow: 0.3, browH: 0.8, lid: 1.0, wide: 0.0, happy: 1.0, px: 0.0, py: 0.0, mc: 1.0, mo: 0.9, skew: 0.0, blush: 0.8 }),
-  worried: e({ brow: 0.9, browH: 0.3, lid: 0.95, wide: 0.0, happy: 0.0, px: 0.0, py: 0.35, mc: -0.55, mo: 0.0, skew: 0.3, blush: 0.0, mw: -0.3, wob: 0.6, sweat: 0.45 }),
-  annoyed: e({ brow: -1.0, browH: -0.5, lid: 0.55, wide: 0.0, happy: 0.0, px: 0.3, py: 0.0, mc: -0.5, mo: 0.0, skew: 0.35, blush: 0.0, mw: -0.15 }),
-  surprised: e({ brow: 0.2, browH: 1.0, lid: 1.0, wide: 0.75, happy: 0.0, px: 0.0, py: 0.0, mc: 0.0, mo: 0.7, skew: 0.0, blush: 0.0, mw: -0.75 }),
-  scared: e({ brow: 1.0, browH: 0.75, lid: 1.0, wide: 0.85, happy: 0.0, px: 0.0, py: 0.0, mc: -0.3, mo: 0.45, skew: 0.0, blush: 0.0, mw: 0.1, wob: 1.0, sweat: 0.7 }),
-  sad: e({ brow: 0.85, browH: -0.1, lid: 0.7, wide: 0.0, happy: 0.0, px: 0.0, py: 0.55, mc: -0.85, mo: 0.0, skew: 0.0, blush: 0.0, mw: -0.1 }),
-  embarrassed: e({ brow: 0.55, browH: 0.15, lid: 0.85, wide: 0.0, happy: 0.0, px: -0.6, py: 0.5, mc: 0.35, mo: 0.0, skew: 0.2, blush: 1.0, mw: -0.35, wob: 0.5, sweat: 0.55 }),
-  curious: e({ brow: 0.0, browH: 0.45, lid: 1.0, wide: 0.3, happy: 0.0, px: 0.6, py: -0.2, mc: 0.05, mo: 0.25, skew: 0.9, blush: 0.0, mw: -0.65 }),
+  horrified: e({ ears: -1, brow: 1.0, browH: 1.0, lid: 1.0, wide: 1.0, happy: 0.0, px: 0.0, py: 0.0, mc: -0.85, mo: 1.0, skew: 0.0, blush: 0.0, mw: -0.1, wob: 0.85, sweat: 0.9 }),
+  joyful: e({ ears: 0.3, brow: 0.3, browH: 0.8, lid: 1.0, wide: 0.0, happy: 1.0, px: 0.0, py: 0.0, mc: 1.0, mo: 0.9, skew: 0.0, blush: 0.8 }),
+  worried: e({ ears: -0.35, brow: 0.9, browH: 0.3, lid: 0.95, wide: 0.0, happy: 0.0, px: 0.0, py: 0.35, mc: -0.55, mo: 0.0, skew: 0.3, blush: 0.0, mw: -0.3, wob: 0.6, sweat: 0.45 }),
+  annoyed: e({ ears: -0.75, brow: -1.0, browH: -0.5, lid: 0.55, wide: 0.0, happy: 0.0, px: 0.3, py: 0.0, mc: -0.5, mo: 0.0, skew: 0.35, blush: 0.0, mw: -0.15 }),
+  surprised: e({ ears: 0.7, brow: 0.2, browH: 1.0, lid: 1.0, wide: 0.75, happy: 0.0, px: 0.0, py: 0.0, mc: 0.0, mo: 0.7, skew: 0.0, blush: 0.0, mw: -0.75 }),
+  scared: e({ ears: -1, brow: 1.0, browH: 0.75, lid: 1.0, wide: 0.85, happy: 0.0, px: 0.0, py: 0.0, mc: -0.3, mo: 0.45, skew: 0.0, blush: 0.0, mw: 0.1, wob: 1.0, sweat: 0.7 }),
+  sad: e({ ears: -0.45, brow: 0.85, browH: -0.1, lid: 0.7, wide: 0.0, happy: 0.0, px: 0.0, py: 0.55, mc: -0.85, mo: 0.0, skew: 0.0, blush: 0.0, mw: -0.1 }),
+  embarrassed: e({ ears: -0.4, brow: 0.55, browH: 0.15, lid: 0.85, wide: 0.0, happy: 0.0, px: -0.6, py: 0.5, mc: 0.35, mo: 0.0, skew: 0.2, blush: 1.0, mw: -0.35, wob: 0.5, sweat: 0.55 }),
+  curious: e({ ears: 0.8, brow: 0.0, browH: 0.45, lid: 1.0, wide: 0.3, happy: 0.0, px: 0.6, py: -0.2, mc: 0.05, mo: 0.25, skew: 0.9, blush: 0.0, mw: -0.65 }),
+  unimpressed: e({ ears: -0.25, brow: -0.2, browH: -0.15, lid: 0.42, wide: 0.0, happy: 0.0, px: 0.55, py: 0.1, mc: -0.2, mo: 0.0, skew: 0.45, blush: 0.0, mw: -0.25 }),
 };
 export const EMOTION_NAMES = Object.keys(EMOTIONS);
 export const FACE_PARAM_NAMES = Object.keys(EMOTIONS.neutral!) as (keyof FaceParams)[];
@@ -62,7 +67,7 @@ export const FACE_PARAM_NAMES = Object.keys(EMOTIONS.neutral!) as (keyof FacePar
 /** Clamp ranges for face-value overrides (`wide 1`, `blush 0.8`). */
 const RANGE: Record<keyof FaceParams, [number, number]> = {
   brow: [-1, 1], browH: [-1, 1], lid: [0, 1], wide: [0, 1], happy: [0, 1], px: [-1, 1], py: [-1, 1],
-  mc: [-1, 1], mo: [0, 1], skew: [-1, 1], blush: [0, 1], mw: [-1, 1], wob: [0, 1], sweat: [0, 1],
+  mc: [-1, 1], mo: [0, 1], skew: [-1, 1], blush: [0, 1], mw: [-1, 1], wob: [0, 1], sweat: [0, 1], ears: [-1, 1],
 };
 
 /** Set individual face values on top of a blend (script raw items and emotion-block fields). */

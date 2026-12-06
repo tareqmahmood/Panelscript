@@ -4,7 +4,7 @@ import type { Prim } from '../core/prim.ts';
 import { seedOf } from '../core/prng.ts';
 import type { BuildOptions, CharacterAnchors, CharacterSpec, ColorRole, Vec3 } from './types.ts';
 import { blend, withFace } from './emotions.ts';
-import { composePose, dirOf } from './poses.ts';
+import { applyHolding, composePose, dirOf } from './poses.ts';
 import type { LimbPose } from './poses.ts';
 import { humanRig, proportionsOf, restOf, boneLength } from './rig.ts';
 import { HEAD_YAW_LIMIT, lookYaw, resolveYaw } from './views.ts';
@@ -16,6 +16,12 @@ import type { Item } from './items.ts';
 import { PARTS, ears } from './parts.ts';
 import type { HeadPiece } from './parts.ts';
 import { unknown } from './vocab.ts';
+import { drawCat } from './cat-draw.ts';
+import { DEFAULT_CAT } from './cat.ts';
+import { DEFAULT_ROBOT, ROBOT_ROLES, robotHead } from './robot.ts';
+import { robotBase, robotTorso } from './robot-body.ts';
+import { ik } from './ik.ts';
+export { ik } from './ik.ts';
 
 /** Skin tones dark enough that ink eye dots need a catchlight to stay legible. */
 export const DARK_SKIN: ReadonlySet<string> = new Set(['skin-brown', 'skin-deep']);
@@ -49,28 +55,11 @@ function limbShape(pts: Pt[], w: number): Pt[] {
 
 const mirrorPt = (p: Pt): Pt => [-p[0], p[1]];
 
-/**
- * Two-bone IK: elbow and wrist for a shoulder reaching toward `target`, with the elbow bending
- * toward `pole`. Out-of-reach targets are approached along the line (arm nearly straight).
- */
-export function ik(sh: Vec3, target: Vec3, a: number, b: number, pole: Vec3): [Vec3, Vec3] {
-  const d = vsub(target, sh);
-  const L = Math.hypot(d[0], d[1], d[2]) || 1;
-  const u = vscale(d, 1 / L);
-  const Lc = clamp(L, Math.abs(a - b) + 0.5, (a + b) * 0.995);
-  const x = (a * a - b * b + Lc * Lc) / (2 * Lc);
-  const y = Math.sqrt(Math.max(0, a * a - x * x));
-  const pd = pole[0] * u[0] + pole[1] * u[1] + pole[2] * u[2];
-  let perp = vsub(pole, vscale(u, pd));
-  if (Math.hypot(perp[0], perp[1], perp[2]) < 1e-6) perp = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
-  perp = vnorm(perp);
-  const el = vadd(vadd(sh, u, x), perp, y);
-  return [el, vadd(sh, u, Lc)];
-}
-
 export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): BuiltCharacter {
   for (const part of spec.parts ?? []) if (!PARTS[part.kind]) unknown('part', part.kind, Object.keys(PARTS));
+  if (spec.rig === 'cat') return buildCat(spec, opts);
   const pose = composePose(opts.poses ?? ['standing']);
+  if (opts.hold) applyHolding(pose, opts.hold);
   const params = withFace(blend(opts.emotions ?? [['neutral', 1]]), opts.face);
   const pointing = !!pose.limbs['forelimb.primary']?.aim;
   const yaw = resolveYaw({ view: opts.view, yaw: opts.yaw, target: opts.target, lookAt: opts.lookAt, pointing });
@@ -78,11 +67,29 @@ export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): Bu
   const mirror = yaw < 0;
   const flip = (p: Pt | undefined) => (p && mirror ? mirrorPt(p) : p);
   const out = buildCanonical(spec, opts, pose, params, Math.abs(yaw), flip(opts.target), flip(opts.lookAt), mirror ? -(opts.headYaw ?? 0) : opts.headYaw);
-  if (!mirror) return out;
-  const swap = (id: string) => id.replace(/\.(L|R)(?=\.|$)/g, (_, s: string) => (s === 'L' ? '.R' : '.L'));
+  return mirror ? mirrored(spec.id, out) : out;
+}
+
+/** A cat: its own rig, poses and face (cat.ts, cat-draw.ts), on the same yaw and mirroring rules. */
+function buildCat(spec: CharacterSpec, opts: BuildOptions): BuiltCharacter {
+  const params = withFace(blend(opts.emotions ?? [['neutral', 1]]), opts.face);
+  const poses = opts.poses ?? ['standing'];
+  const pointing = poses.includes('pointing') && !!opts.target;
+  const yaw = resolveYaw({ view: opts.view, yaw: opts.yaw, target: opts.target, lookAt: opts.lookAt, pointing });
+  const mirror = yaw < 0;
+  const flip = (p: Pt | undefined) => (p && mirror ? mirrorPt(p) : p);
+  const headYaw = opts.headYaw === undefined ? undefined : mirror ? -opts.headYaw : opts.headYaw;
+  const r = drawCat(spec.id, spec.cat ?? DEFAULT_CAT, maker(spec.id), { yaw: Math.abs(yaw), poses, face: params, headYaw, lookAt: flip(opts.lookAt), target: flip(opts.target) });
+  const out: BuiltCharacter = { prims: sortItems(r.items), anchors: r.anchors };
+  return mirror ? mirrored(spec.id, out) : out;
+}
+
+/** Mirror a canonical (right-facing) build to face left: x flips and L/R part ids swap. */
+function mirrored(id: string, out: BuiltCharacter): BuiltCharacter {
+  const swap = (pid: string) => pid.replace(/\.(L|R)(?=\.|$)/g, (_, s: string) => (s === 'L' ? '.R' : '.L'));
   const prims = out.prims.map((p) => {
-    const id = p.id ? swap(p.id) : p.id;
-    return { ...p, pts: p.pts.map(mirrorPt), id, seed: id ? seedOf(spec.id, id.slice(spec.id.length + 1)) : p.seed };
+    const pid = p.id ? swap(p.id) : p.id;
+    return { ...p, pts: p.pts.map(mirrorPt), id: pid, seed: pid ? seedOf(id, pid.slice(id.length + 1)) : p.seed };
   });
   const a = out.anchors;
   return {
@@ -93,6 +100,7 @@ export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): Bu
       headTop: mirrorPt(a.headTop),
       head: { cx: -a.head.cx, cy: a.head.cy, r: a.head.r },
       faceBox: a.faceBox ? { ...a.faceBox, x: -(a.faceBox.x + a.faceBox.w) } : null,
+      ...(a.holdOrder ? { holdOrder: a.holdOrder.map(swap) } : {}),
     },
   };
 }
@@ -120,7 +128,10 @@ function buildCanonical(
   const items: Item[] = [];
   const proj = (p: Vec3) => project(p, yaw);
   const add = pose.add;
-  const allParts = (spec.parts ?? []).map((p) => ({ spec: p, def: PARTS[p.kind]! }));
+  // robots: the same skeleton and poses, mechanical parts (robot.ts); no hair or clothes parts
+  const robot = spec.rig === 'robot' ? (spec.robot ?? DEFAULT_ROBOT) : undefined;
+  const wheels = !!robot?.wheels;
+  const allParts = robot ? [] : (spec.parts ?? []).map((p) => ({ spec: p, def: PARTS[p.kind]! }));
   // a head covering hides the hair under it (and a hijab the ears)
   const hideHair = allParts.some((p) => p.def.hides?.hair);
   const hideEars = allParts.some((p) => p.def.hides?.ears);
@@ -134,7 +145,10 @@ function buildCanonical(
   const thigh = boneLength(rig, 'knee.L');
   const shin = boneLength(rig, 'ankle.L');
   let pelvis: Vec3;
-  if (pose.support === 'sit') {
+  // a wheel base stands the hips at leg height, sitting or not
+  const wheelR = (P.thigh + P.shin) * 0.24;
+  if (wheels) pelvis = [0, -(P.thigh + P.shin + P.footH) * 0.98, 0];
+  else if (pose.support === 'sit') {
     const seat = opts.seatY !== undefined ? -Math.abs(opts.seatY) : -(P.footH + shin + 6);
     pelvis = [0, seat - legW * 0.4, 0];
   } else pelvis = [0, 0, 0];
@@ -171,7 +185,7 @@ function buildCanonical(
     const ankle = vadd(knee, vscale(dirOf(lo, sx), shin));
     legs[side] = { hip, knee, ankle };
   }
-  if (pose.support === 'stand') {
+  if (pose.support === 'stand' && !wheels) {
     const drop = Math.max(legs.L.ankle[1], legs.R.ankle[1]) + P.footH;
     const sh = (v: Vec3): Vec3 => [v[0], v[1] - drop, v[2]];
     pelvis = sh(pelvis);
@@ -209,6 +223,8 @@ function buildCanonical(
   // a hand on the face or chin uses the arm nearer the viewer, so it isn't hidden behind the head
   const faceReach = (lp?: LimbPose) => lp?.reach?.at === 'face' || lp?.reach?.at === 'chin';
   if (faceReach(pose.limbs['forelimb.primary']) && Math.abs(sn) > 0.3) primary = proj(shoulderOf(1)).d > proj(shoulderOf(-1)).d ? 1 : -1;
+  // a held prop goes in the nearer hand, so it is shown in front of the body
+  if (pose.owner['forelimb.primary'] === 'holding' && Math.abs(sn) > 0.3) primary = proj(shoulderOf(1)).d > proj(shoulderOf(-1)).d ? 1 : -1;
   // IK targets (body frame) for `reach` gestures
   const ry0 = P.headR * P.headAspect;
   const reachTarget = (at: NonNullable<LimbPose['reach']>['at'], sx: number, sh: Vec3): Vec3 => {
@@ -224,6 +240,11 @@ function buildCanonical(
         return vadd(sh, [-sx * 0.28 * fore, upper * 0.88, upper * 0.42 + fore * 0.92]);
       case 'elbow':
         return elbows[-sx] ? vadd(elbows[-sx]!, [sx * 1.5, 3.5, 3]) : vadd(sh, [-sx * S, upper, fore * 0.6]);
+      case 'present':
+        // forearm forward at chest height, the hand a little out from the body's centre line
+        return vadd(sh, [-sx * 0.2 * S, upper * 0.66, upper * 0.3 + fore * 0.86]);
+      case 'present-low':
+        return vadd(sh, [sx * 0.15 * S, upper * 0.86, upper * 0.22 + fore * 0.72]);
     }
   };
   const elbows: Record<number, Vec3 | undefined> = {};
@@ -289,6 +310,7 @@ function buildCanonical(
     elbows[sx] = vadd(sh, dU, upper);
     chains[sx] = { dU, dF, lp };
   }
+  const holding: [number, string][] = [];
   for (const sx of [1, -1]) {
     const side = sx > 0 ? 'L' : 'R';
     const { dU, dF, lp } = chains[sx]!;
@@ -303,7 +325,14 @@ function buildCanonical(
     const overFace = faceReach(lp) && arm[2]!.d > proj(headC2).d;
     const band = overFace || (meanD > 0.3 * P.headR && wr[1] < neck[1]) ? BAND.front : BAND.body;
     const role = color('top');
-    if (shortSleeves) {
+    if (robot) {
+      // segmented arm: ball joints at the shoulder and elbow, a slightly thicker forearm
+      const [ps, pe, pw] = arm.map((q) => q.p) as [Pt, Pt, Pt];
+      items.push({ prim: mk('shape', limbShape([ps, pe], limbW * 0.72), `arm.${side}.upper`, { role: ROBOT_ROLES.limb, shade: true }), band, depth });
+      items.push({ prim: mk('shape', limbShape([pe, pw], limbW * 0.9), `arm.${side}`, { role: ROBOT_ROLES.limb, shade: true }), band, depth: depth + 0.004 });
+      items.push({ prim: mk('shape', ellipsePts(ps[0], ps[1], limbW * 0.62, limbW * 0.62, 12), `arm.${side}.shoulder`, { role: ROBOT_ROLES.joint }), band, depth: depth + 0.002 });
+      items.push({ prim: mk('shape', ellipsePts(pe[0], pe[1], limbW * 0.52, limbW * 0.52, 12), `arm.${side}.elbow`, { role: ROBOT_ROLES.joint }), band, depth: depth + 0.003 });
+    } else if (shortSleeves) {
       // bare arm, with a short sleeve over the shoulder and the top of the upper arm
       items.push({ prim: mk('shape', limbShape(arm.map((q) => q.p), limbW * 0.92), `arm.${side}`, { role: color('skin') }), band, depth });
       const sl = [sh, vadd(sh, dU, upper * 0.5)].map((v) => proj(v).p);
@@ -314,7 +343,7 @@ function buildCanonical(
     if (hand === 'point') {
       const a = proj(vadd(wr, dF, 2)).p;
       const b = proj(vadd(wr, dF, 11 * k)).p;
-      items.push({ prim: mk('shape', limbShape([a, b], 3.6 * k), `hand.${side}.finger`, { role: color('skin') }), band, depth: depth + 0.01 });
+      items.push({ prim: mk('shape', limbShape([a, b], 3.6 * k), `hand.${side}.finger`, { role: robot ? ROBOT_ROLES.joint : color('skin') }), band, depth: depth + 0.01 });
     }
     const hc = proj(vadd(wr, dF, hand === 'open' ? 3 : 2)).p;
     let handPts: Pt[];
@@ -323,11 +352,14 @@ function buildCanonical(
       const ax = Math.atan2(f[1] - hc[1], f[0] - hc[0]);
       handPts = ellipsePts(0, 0, limbW * 0.8, limbW * 0.62, 14).map(([x, y]) => [hc[0] + x * Math.cos(ax) - y * Math.sin(ax), hc[1] + x * Math.sin(ax) + y * Math.cos(ax)] as Pt);
     } else handPts = ellipsePts(hc[0], hc[1], limbW * 0.62, limbW * 0.62, 14);
-    items.push({ prim: mk('shape', handPts, `hand.${side}`, { role: color('skin') }), band, depth: handOver ? 300 : depth + 0.02 });
+    items.push({ prim: mk('shape', handPts, `hand.${side}`, { role: robot ? ROBOT_ROLES.joint : color('skin') }), band, depth: handOver ? 300 : depth + 0.02 });
+    if (lp.reach?.at === 'present' || lp.reach?.at === 'present-low') holding.push([lp.reach.at === 'present' ? 0 : 1, `${spec.id}.hand.${side}`]);
   }
 
-  // ---- legs and shoes
+  // ---- legs and shoes (or a wheel base)
+  if (wheels) items.push(...robotBase(mk, proj, pelvis, P, yaw, wheelR, color('top')));
   for (const side of ['L', 'R'] as const) {
+    if (wheels) break;
     const sx = side === 'L' ? 1 : -1;
     const { hip, knee, ankle } = legs[side];
     const pr = [hip, knee, ankle].map(proj);
@@ -335,6 +367,15 @@ function buildCanonical(
     const meanD = (pr[0]!.d + pr[1]!.d + pr[2]!.d) / 3;
     const depth = rel > 0.4 * thigh ? 50 + meanD : -100 + meanD;
     const legRole = bareLegs ? color('skin') : color('bottom');
+    if (robot) {
+      const [ph, pk, pa] = pr.map((q) => q.p) as [Pt, Pt, Pt];
+      items.push({ prim: mk('shape', limbShape([ph, pk], legW * 0.74), `leg.${side}.upper`, { role: ROBOT_ROLES.limb, shade: true }), band: BAND.body, depth });
+      items.push({ prim: mk('shape', limbShape([pk, pa], legW * 0.9), `leg.${side}`, { role: ROBOT_ROLES.limb, shade: true }), band: BAND.body, depth: depth + 0.004 });
+      items.push({ prim: mk('shape', ellipsePts(pk[0], pk[1], legW * 0.55, legW * 0.55, 12), `leg.${side}.knee`, { role: ROBOT_ROLES.joint }), band: BAND.body, depth: depth + 0.006 });
+      const foot = ellipsoidOutline(vadd(ankle, [sx * 1.5, legW * 0.3, legW * 0.45]), [legW * 0.8, legW * 0.45, legW * 1.15], yaw);
+      items.push({ prim: mk('shape', foot.pts, `shoe.${side}`, { role: ROBOT_ROLES.joint }), band: BAND.body, depth: depth + 0.01 });
+      continue;
+    }
     items.push({ prim: mk('shape', limbShape(pr.map((q) => q.p), bareLegs ? legW * 0.85 : legW), `leg.${side}`, { role: legRole, shade: !bareLegs }), band: BAND.body, depth });
     const shoe = ellipsoidOutline(vadd(ankle, [sx * 2, legW * 0.25, legW * 0.38]), [legW * 0.72, legW * 0.45, legW * 0.98], yaw);
     items.push({ prim: mk('shape', shoe.pts, `shoe.${side}`, { role: color('shoes') }), band: BAND.body, depth: depth + 0.01 });
@@ -370,10 +411,17 @@ function buildCanonical(
     at(mid(0.62), -wAt(0.62) + 1.2 * pf - belly * 5 * Math.abs(c), 0),
     at(mid(0.22), -wAt(0.22) - 1.6 * pf, 0),
   ];
-  items.push({ prim: mk('shape', torso, 'torso', { role: color('top'), shade: true }), band: BAND.body, depth: 0 });
   const nb = proj(vadd(neck, up, -3)).p;
   const nt = proj(vadd(neck, up, P.neck + 7)).p;
-  items.push({ prim: mk('shape', limbShape([nb, nt], P.neckW), 'neck', { role: color('skin') }), band: BAND.body, depth: 5 });
+  if (robot) {
+    items.push(...robotTorso(mk, proj, pelvis, neck, up, S, D, P, yaw, color('top'), color('accent')));
+    items.push({ prim: mk('shape', limbShape([nb, nt], P.neckW * 0.62), 'neck', { role: ROBOT_ROLES.limb }), band: BAND.body, depth: 5 });
+    const nm = proj(vadd(neck, up, P.neck * 0.5 + 2)).p;
+    items.push({ prim: mk('shape', limbShape([[nm[0] - 0.01, nm[1] - 1.2], [nm[0], nm[1] + 1.2]], P.neckW * 0.95), 'neck.ring', { role: ROBOT_ROLES.joint }), band: BAND.body, depth: 5.01 });
+  } else {
+    items.push({ prim: mk('shape', torso, 'torso', { role: color('top'), shade: true }), band: BAND.body, depth: 0 });
+    items.push({ prim: mk('shape', limbShape([nb, nt], P.neckW), 'neck', { role: color('skin') }), band: BAND.body, depth: 5 });
+  }
 
   for (const { spec: ps, def } of partDefs) {
     if (def.body)
@@ -398,10 +446,23 @@ function buildCanonical(
     const l = Math.hypot(dx, dy) || 1;
     gaze = [dx / l, (dy / l) * 0.6];
   }
-  const pieces: HeadPiece[] = [{ prim: mk('shape', headOutline(h), 'head', { role: color('skin') }), rank: 0 }];
-  const fo = face(h, params, opts.eyes ?? 'dot', mk, gaze, { skin: color('skin'), dark: DARK_SKIN.has(color('skin')) });
-  pieces.push(...fo.pieces);
-  if ((spec.face?.ears ?? 'round') !== 'none' && !hideEars) pieces.push(...ears(h, mk, color('skin')));
+  let fo: { pieces: HeadPiece[]; mouth: Pt; mouthVisible: boolean; featurePts: Pt[] };
+  const pieces: HeadPiece[] = [];
+  let robotTop = Infinity;
+  if (robot) {
+    const rh = robotHead({
+      cx: h.cx, cy: h.cy, r: P.headR, aspect: P.headAspect, yaw: wrap180(yaw + rel), pitch, roll: add['head.roll'], look: robot, face: params,
+      thinking: pose.names.includes('thinking'), mk, shell: color('top'), accent: spec.colors.accent ?? 'red', gaze,
+    });
+    fo = { pieces: rh.pieces, mouth: rh.mouth, mouthVisible: rh.mouthVisible, featurePts: rh.featurePts };
+    pieces.push(...rh.pieces);
+    robotTop = rh.top;
+  } else {
+    pieces.push({ prim: mk('shape', headOutline(h), 'head', { role: color('skin') }), rank: 0 });
+    fo = face(h, params, opts.eyes ?? 'dot', mk, gaze, { skin: color('skin'), dark: DARK_SKIN.has(color('skin')) });
+    pieces.push(...fo.pieces);
+    if ((spec.face?.ears ?? 'round') !== 'none' && !hideEars) pieces.push(...ears(h, mk, color('skin')));
+  }
   for (const { spec: ps, def } of partDefs)
     if (def.head) pieces.push(...def.head({ h, mk, color: (r) => color(r), part: ps, face: params }));
   for (const p of pieces) {
@@ -412,6 +473,7 @@ function buildCanonical(
   const prims = sortItems(items);
   let top = Infinity;
   for (const p of prims) if (p.depth !== undefined && p.depth >= BAND.head * 1000 - 100) for (const q of p.pts) top = Math.min(top, q[1]);
+  if (robot) top = Math.min(top, robotTop);
   const fp = fo.featurePts;
   let faceBox: CharacterAnchors['faceBox'] = null;
   if (fp.length) {
@@ -429,6 +491,7 @@ function buildCanonical(
       headTop: [h.cx, top],
       head: { cx: h.cx, cy: h.cy, r: h.r },
       faceBox,
+      ...(holding.length ? { holdOrder: holding.sort((a, b) => a[0] - b[0]).map(([, id]) => id) } : {}),
     },
   };
 }
