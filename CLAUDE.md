@@ -5,6 +5,11 @@ Comics written as code: a zero-dependency TypeScript library that turns a short 
 characters and props, and check its own output.
 Tagline: **"Claude does the pencils. Panelscript inks and letters."**
 
+## Goals
+Extensible (any pose, face, character or prop described in text, no hand-drawn assets); looks good
+(holds up next to a real webcomic; quality before features); consistent across panels; Claude-native
+(easy to write, render-look-fix loop first-class); safe. Non-goals v1: animation, realism, raster input.
+
 ## Architecture
 - `src/script/` parser: script text -> scene AST, errors with line:col + suggested fix
 - `src/pencils/` rigs (named joints), composable poses, parametric faces, character specs, layout, camera
@@ -42,7 +47,9 @@ npm test            unit + snapshot tests
 npm run render      render examples/*.panel to SVG and PNG
 npm run dev         serve the playground locally
 ```
-Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all randomness from a seeded PRNG.
+Conventions: TS strict, ESM, targets modern browsers and Node 20+; pure functions (script in, SVG out,
+no DOM); all randomness from a seeded PRNG; small files; every new pose, emotion or balloon type gets an
+example in `examples/`.
 
 ## Status
 - M1 done: default style hybrid; styles are a library (study removed; see git history).
@@ -61,4 +68,11 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
   uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
-Full brief and milestones: Instructions.md
+## Milestones left
+5. Props: Inker on arbitrary SVG props and parts, incl. side/back views of Claude-drawn parts (in progress).
+6. Letterer polish: crowded panels, linked balloons, SFX; judged by eye, not against other tools.
+7. Non-human rigs (cat, robot) and custom styles in scripts. In scope for v1.
+8. Packs and galleries: style and character packs, each with a generated gallery sheet.
+9. Playground on GitHub Pages: textarea editor, instant re-render, gallery with scripts.
+10. Claude Code skill: SKILL.md documenting the script format and render-look-fix loop.
+11. Publish to npm with provenance (GitHub Actions only).
