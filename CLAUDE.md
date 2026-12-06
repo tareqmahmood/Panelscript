@@ -46,9 +46,11 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
 
 ## Status
 - M1 done: default style hybrid; styles are a library. Study in `studies/` (Python, throwaway).
-- M2 in progress: style schema + Inker (`src/inker`), rig/views/faces/hair (`src/pencils`), turnaround sheet.
+- M2 in progress: Inker + 5 styles done (`src/inker`); rig/views/faces/hair (`src/pencils`) + turnaround pending.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npx --no-install tsc --noEmit -p .`
+- Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
+  uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
 - Design: `docs/design/data-model.md`. Background research: `docs/research/` (not a benchmark).
 
 Full brief and milestones: Instructions.md
