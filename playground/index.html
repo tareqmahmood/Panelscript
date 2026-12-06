@@ -22,11 +22,14 @@
   <section class="pane editor-pane" aria-label="Script">
     <div class="bar">
       <label for="script" class="label">Script</label>
-      <label class="style-pick">Style
-        <select id="style">
-          <option value="">from script</option>
-        </select>
-      </label>
+      <div class="actions">
+        <label class="style-pick">Style
+          <select id="style">
+            <option value="">from script</option>
+          </select>
+        </label>
+        <button type="button" id="render" class="primary" aria-keyshortcuts="Control+Enter Meta+Enter">Render <kbd id="render-key">Ctrl+Enter</kbd></button>
+      </div>
     </div>
     <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="diagnostics"></textarea>
     <ul id="diagnostics" class="diagnostics" aria-live="polite" hidden></ul>

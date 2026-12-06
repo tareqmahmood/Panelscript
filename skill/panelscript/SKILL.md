@@ -57,10 +57,16 @@ comment (outside quotes; `#f3ead8` hex colours are fine). Text goes in straight 
     head: box, size 1.1
     eyes: visor
   ```
+  The block is the same as the inline words: `robot, tall, box head, visor, palette metal teal`
+  draws the identical robot. Use the block only for what has no inline word (`size 1.1`, `part` lines).
 - Words it can't draw are warnings and get skipped, never errors.
 
 **Panels.** `panel <shot>[, <angle>] [(style <id>)]: <setting>`
 - Shots: `wide`, `medium`, `close-up`, `extreme close-up`. Angles: `low angle`, `high angle`.
+  Framing adapts to who is in the panel: panels with more people get more width in the strip, a
+  medium or close two-shot cheats the pair closer together, and a close-up of someone with a
+  chest-level gesture (`arms crossed`, `thinking`, `shrugging`, `pointing`, `holding ...`) pulls back
+  to head and chest so the hands show. A desk worker's medium or wide shot keeps the monitor in.
 - Setting: comma words, such as `office, night` or `park, bench, dusk` or `server room`. If you
   leave it out, the panel stays where the last one was.
 - A close-up can put its subject on the panel line: `panel close-up: rex (smug): "Told you."`
@@ -72,13 +78,17 @@ comment (outside quotes; `#f3ead8` hex colours are fine). Text goes in straight 
   <who> (<items>) whispers: "..."        also: says, shouts, thinks
   <who> (<items>)                        in the shot, silent
   caption: "Meanwhile..."                caption box
-  sfx: "CRASH" near <who|prop>           sound effect next to its source
+  sfx: "CRASH" near <who|prop>           sound effect next to its source (a preference: it
+                                         never covers a face, so it may land a little away)
   prop <id> on desk, near mia, facing left, small
   prop <id> off                          take a placed prop away
 ```
 - The line order is the reading order. In each place, characters stand left to right in the
   order they speak, and they keep those spots in every panel there (continuity). A panel where
-  the right-hand character speaks first gets a warning, and its balloons stack top to bottom.
+  the right-hand character speaks first gets the warning `X speaks before Y but stands to their
+  right`: the spots were kept for continuity, so the balloons stack top to bottom instead of left
+  to right. It is safe to ignore if the render shows X's balloon above Y's with tails that don't
+  cross; otherwise swap the lines, or make the panel's speaking order match the first panel there.
   The same speaker twice in a row gives linked balloons.
 - At most 2 or 3 characters per panel reads well. Everyone in the panel needs a line, even a
   silent one.
@@ -91,13 +101,22 @@ comment (outside quotes; `#f3ead8` hex colours are fine). Text goes in straight 
 | gesture (one per arm) | `pointing at rex`, `waving`, `arms crossed`, `facepalm`, `thinking`, `shrugging`, `hands on hips`, `typing`, `arms raised` |
 | view (one) | `front`, `facing left/right`, `profile left/right`, `back left/right`, `back`, or `turn 30` |
 | look | `looking at mia`, `looking front/up/down/left/right`, `head turn -40` |
-| emotions, weights 0..1 | `joyful`, `worried 0.6, annoyed 0.4` |
+| emotions, weights 0..1 | `joyful`, `worried 0.6, annoyed 0.4` (weights should sum to about 1; a bare word counts as 1; under 1 the rest is neutral, over 1 they are scaled down to 1) |
 | face values | `wide 1`, `blush 0.8`, `sweat 0.6`, `mo 1` (mouth open), `happy 0.4` |
 | props | `holding coffee-mug`, `holding a large trophy`, `holding phone size 0.8` (two at most) |
 
-- With no view, characters face whoever they talk to. Write a view only to override it. Views
-  are screen directions: `facing left` turns toward the left edge of the panel, whatever the
-  furniture is doing.
+- **Staging defaults** (with no view written):
+  - Two or more people in a panel turn three-quarter toward the nearest other character (speakers
+    first), so they face each other.
+  - A lone character in the panel faces the camera: front, or a slight turn toward where their
+    last partner stood. Never a back view.
+  - The first sitter in an office who is `typing` works at the desk: the desk and monitor stand on
+    the side away from the others in the room (the same side in every panel there), the body faces
+    it, and the head turns toward a partner in the panel. A sitter who never types gets the desk
+    centred behind them.
+  - Write a view only to override these. An explicit view is honoured as written, with no head
+    turn. Views are screen directions: `facing left` turns toward the left edge of the panel,
+    whatever the furniture is doing.
 - A character with no base pose keeps the one from their last panel in the same place.
 
 **Emotions you define** (they mix the built-ins and then set face values):
@@ -119,7 +138,8 @@ reference.md. Out-of-range values are errors that give the range.
 
 **Packs.** `use: office` adds that pack's props, poses (`presenting`, `on phone`), emotions and
 setting phrases (`war room`). Pack names only resolve when the pack is in use; the error tells you
-which `use:` to add.
+which `use:` to add. A pack you use nothing from is harmless and silent (plain `office` is a
+built-in setting and needs no pack).
 
 **Don't:** write custom `pose` blocks (they parse but aren't drawn yet), or raw limb channels
 such as `forelimb.primary.upper 120` (skipped). Pick a built-in or pack pose.
@@ -182,7 +202,9 @@ prop gpu height 0.62 grip 80 54:
   counter and a fridge (see the settings table in reference.md). Place a prop only when the joke
   needs it. A crowded desk gives a "no free spot" warning.
 - **Placing:** `prop gpu on table, near diego` puts it on a set piece (if the set has no table, a
-  small side table is drawn). `holding gpu` puts it in a hand. A placed prop stays put in later
+  small side table is drawn). `near X` puts it on the side X faces (or the side an outstretched
+  arm reaches), so `prop laptop on desk, near X` lands in front of a typer's hands, and a laptop
+  on the desk replaces the monitor. `holding gpu` puts it in a hand. A placed prop stays put in later
   panels in the same room until `prop gpu off` or someone picks it up.
 
 ## 5. Render, look, fix
@@ -194,8 +216,13 @@ panelscript render strip.panel -o strip.svg    # writes the SVG and prints diagn
 panelscript render strip.panel --style retro
 ```
 Run it with `npx panelscript ...` when `panelscript` is installed in the project, or with
-`node node_modules/panelscript/bin/panelscript.js ...`. Inside the Panelscript repo, use
-`node bin/panelscript.js` after `npm run build`.
+`node node_modules/panelscript/bin/panelscript.js ...`. The published package is prebuilt. Inside
+the Panelscript repo, `bin/` and `dist/` are build outputs, so run `npm run build` after any
+change to `src/` (or a pull) before `node bin/panelscript.js`; or run the source directly with
+`node src/cli.ts` (Node 23.6 or later), which needs no build.
+
+`--width <px>` (or `width` in the API) only scales the picture: the strip is always laid out at
+1200 and the SVG is scaled, so every width shows the same layout, balloons and tails.
 
 Or use the API:
 ```ts
@@ -219,8 +246,9 @@ Common slips:
 **Look at the picture.** The CLI writes SVG. To see it, convert it to PNG with whatever is
 available (`rsvg-convert -o strip.png strip.svg`, `resvg strip.svg strip.png`,
 `magick strip.svg strip.png`, `inkscape`, or a headless browser screenshot), then open the PNG.
-Inside the Panelscript repo, run `node scripts/render.ts strip.svg`. Always look; a clean run
-only means the script parsed. Check:
+Inside the Panelscript repo, run `node scripts/render.ts strip.svg`. Render the PNG at the width
+you will publish (text that reads at 2400 px may not at 600 px). Always look; a clean run only
+means the script parsed. Check:
 1. **Faces:** no balloon, caption or SFX covers a face.
 2. **Tails:** each tail points at the mouth of the right speaker.
 3. **Reading order:** balloons read left to right, then top to bottom, in script order. The

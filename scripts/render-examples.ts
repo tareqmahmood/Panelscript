@@ -14,15 +14,17 @@ const opt = (k: string): string | undefined => {
 };
 const style = opt('--style');
 const width = opt('--width');
-const only = args;
+const only = args.filter((a) => a !== '--all');
 const outDir = 'out/examples';
 mkdirSync(outDir, { recursive: true });
-const files = readdirSync('examples').filter((f) => f.endsWith('.panel')).sort();
+// examples/ plus the coverage-only strips in test/fixtures/ (rendered for review with --all)
+const dirs = args.includes('--all') ? ['examples', 'test/fixtures'] : ['examples'];
+const files = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.panel')).map((f) => `${d}/${f}`)).sort((a, b) => a.split('/').pop()!.localeCompare(b.split('/').pop()!));
 let failed = 0;
 for (const f of files) {
-  const name = f.replace(/\.panel$/, '');
+  const name = f.split('/').pop()!.replace(/\.panel$/, '');
   if (only.length && !only.includes(name)) continue;
-  const text = readFileSync(`examples/${f}`, 'utf8');
+  const text = readFileSync(f, 'utf8');
   try {
     const r = renderScript(text, { style, width: width ? Number(width) : undefined });
     const suffix = style ? `-${style}` : '';

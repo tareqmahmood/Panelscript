@@ -241,14 +241,11 @@ test('render: placed props persist in the same place until picked up or taken of
 });
 
 test('render: both prop examples parse cleanly and render without warnings', () => {
-  for (const name of ['rubber-duck', 'scaling-laws']) {
+  for (const name of ['rubber-duck', 'safety-eval']) {
     const r = renderScript(readExample(name));
     assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error'), [], name);
     assert.deepEqual(r.warnings, [], name);
   }
 });
 
-import { readFileSync } from 'node:fs';
-function readExample(n: string): string {
-  return readFileSync(`examples/${n}.panel`, 'utf8');
-}
+import { readStrip as readExample } from './strips.ts';

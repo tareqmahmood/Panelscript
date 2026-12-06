@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildScenery, CAST, MIA, REX, parseSetting, specFromShorthand, stageStrip } from '../src/pencils/index.ts';
+import { buildScenery, CAST, EMOTIONS, eyeGlyph, MIA, REX, parseSetting, specFromShorthand, stageStrip } from '../src/pencils/index.ts';
 import type { CastEntry, CharPlan, PanelPlan, ShotAngle, ShotSize } from '../src/pencils/index.ts';
 
 const cast: Record<string, CastEntry> = {
@@ -331,4 +331,50 @@ test('cats and robots stage: a resting cat hops onto the counter beside it; robo
   assert.ok(bottom(cat) < bottom(robot) - 20, 'the cat is up on the counter');
   // determinism
   assert.deepEqual(stageStrip([plan], c2, { order: ['bolt', 'pip'] }), stageStrip([plan], c2, { order: ['bolt', 'pip'] }));
+});
+
+test('a lone character with no partner in the panel faces the camera, front or three-quarter (close-up and medium, every gesture)', () => {
+  const gestures = [[], ['facepalm'], ['arms crossed'], ['thinking'], ['shrugging'], ['pointing'], ['waving'], ['hands on hips']];
+  for (const size of ['close-up', 'medium'] as ShotSize[])
+    for (const g of gestures) {
+      // a two-shot first, so the close-up has a last conversation partner off panel
+      const plans = [
+        panel('medium', [ch('mia', ['standing']), ch('rex', ['standing'])], { setting: 'server room' }),
+        panel(size, [ch('mia', ['standing', ...g])], { setting: 'server room', w: 300 }),
+      ];
+      const st = stageStrip(plans, cast, { order: ['mia', 'rex'] })[1]!;
+      const a = st.characters[0]!.anchors;
+      const what = `${size} ${g.join(',') || 'no gesture'}`;
+      assert.ok(a.faceBox, `${what}: the face is drawn`);
+      const fx = a.faceBox!.x + a.faceBox!.w / 2;
+      assert.ok(Math.abs(fx - a.head.cx) < a.head.r * 0.8, `${what}: face centre ${fx} vs head ${a.head.cx}`);
+    }
+});
+
+test('a typer at an office desk works at it: the monitor is in front of them, away from the partner', () => {
+  const plans = [
+    panel('wide', [ch('mia', ['sitting', 'typing']), ch('rex', ['standing'])], { setting: 'office', w: 500 }),
+    panel('medium', [ch('mia', ['sitting', 'typing'])], { setting: 'office', w: 350 }),
+  ];
+  for (const st of stageStrip(plans, cast, { order: ['mia', 'rex'] })) {
+    const mia = st.characters.find((c) => c.id === 'mia')!;
+    const mon = st.backdrop.find((p) => p.id === 'scene.desk.monitor');
+    assert.ok(mon, 'the monitor is in the shot');
+    const mx = mon!.pts.reduce((a, q) => a + q[0], 0) / mon!.pts.length;
+    assert.ok(mx < mia.anchors.head.cx, `monitor at ${mx}, left of the typer at ${mia.anchors.head.cx} (rex is on the right)`);
+  }
+});
+
+test('a close-up with arms crossed pulls back so the arms show', () => {
+  for (const g of ['arms crossed', 'thinking']) {
+    const [st] = stageStrip([panel('close-up', [ch('rex', ['standing', g])], { w: 280, h: 400 })], cast, { order: ['rex'] });
+    const hands = st!.characters[0]!.prims.filter((p) => p.id?.startsWith('rex.hand.'));
+    assert.ok(hands.length, g);
+    for (const hnd of hands) for (const q of hnd.pts) assert.ok(q[1] < 400, `${g}: hand at y ${q[1]} is in the panel`);
+  }
+});
+
+test('robot screens: smug is a half-lidded glance, not the tired dots', () => {
+  assert.equal(eyeGlyph(EMOTIONS.smug!, false), 'halflid');
+  assert.equal(eyeGlyph(EMOTIONS.tired!, false), 'dots');
 });

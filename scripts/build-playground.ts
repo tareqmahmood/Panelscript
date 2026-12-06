@@ -1,11 +1,13 @@
 // Build the playground into playground/dist/ (a self-contained static site for GitHub Pages).
 //   node scripts/build-playground.ts            build
 //   node scripts/build-playground.ts --serve    build, then serve on http://localhost:5173 (PORT=... to change)
-// Gallery thumbnails are pre-rendered here; the examples' scripts are inlined into the bundle.
+// Gallery thumbnails are pre-rendered here as small PNGs (resvg, build time only; the full SVGs
+// were ~5.5 MB); the examples' scripts (~13 KB) are inlined into the bundle.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { createServer } from 'node:http';
 import { build } from 'esbuild';
+import { Resvg } from '@resvg/resvg-js';
 import { renderScript } from '../src/index.ts';
 
 const SRC = 'playground';
@@ -13,6 +15,8 @@ const OUT = 'playground/dist';
 /** Examples left out of the public gallery (jeff-dean-facts names a real person). */
 const EXCLUDED = new Set(['jeff-dean-facts']);
 const STATIC = ['index.html', 'style.css', 'favicon.svg'];
+/** Thumbnail width in px: 2x the ~240 px gallery card, so it stays sharp on high-DPI screens. */
+const THUMB_W = 480;
 
 interface Example { name: string; title: string; text: string }
 
@@ -38,7 +42,8 @@ async function buildSite(): Promise<void> {
   for (const ex of examples) {
     const r = renderScript(ex.text);
     if (r.diagnostics.some((d) => d.severity === 'error')) throw new Error(`example ${ex.name} has parse errors`);
-    writeFileSync(join(OUT, 'gallery', `${ex.name}.svg`), r.svg);
+    const png = new Resvg(r.svg, { fitTo: { mode: 'width', value: THUMB_W }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
+    writeFileSync(join(OUT, 'gallery', `${ex.name}.png`), png);
   }
 
   await build({
@@ -58,7 +63,7 @@ async function buildSite(): Promise<void> {
   const kb = (p: string): string => `${Math.round(statSync(p).size / 1024)} KB`;
   const gallery = readdirSync(join(OUT, 'gallery')).reduce((n, f) => n + statSync(join(OUT, 'gallery', f)).size, 0);
   console.log(`playground: ${OUT}/ in ${Date.now() - t0} ms; main.js ${kb(join(OUT, 'main.js'))}, ` +
-    `${examples.length} gallery SVGs ${Math.round(gallery / 1024)} KB`);
+    `${examples.length} gallery thumbnails ${Math.round(gallery / 1024)} KB`);
 }
 
 const TYPES: Record<string, string> = {

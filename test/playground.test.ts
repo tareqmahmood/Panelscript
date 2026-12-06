@@ -40,3 +40,24 @@ test('playground build leaves out jeff-dean-facts', () => {
   const build = readFileSync('scripts/build-playground.ts', 'utf8');
   assert.match(build, /EXCLUDED = new Set\(\['jeff-dean-facts'\]\)/);
 });
+
+test('playground renders on demand: typing does no rendering work', () => {
+  const html = readFileSync('playground/index.html', 'utf8');
+  assert.match(html, /<button[^>]*id="render"[^>]*aria-keyshortcuts="Control\+Enter Meta\+Enter"/);
+  const main = readFileSync('playground/main.ts', 'utf8');
+  // the editor's input handler only refreshes the "edited" state
+  assert.match(main, /editor\.addEventListener\('input', refreshEdited\)/);
+  assert.doesNotMatch(main, /DEBOUNCE|setTimeout\(render/);
+  assert.match(main, /e\.key === 'Enter' && \(e\.ctrlKey \|\| e\.metaKey\)/);
+  // the new strip replaces the old one only once it has decoded (no flicker)
+  assert.match(main, /await pre\.decode\(\)/);
+});
+
+test('playground gallery uses small PNG thumbnails made at build time', () => {
+  const build = readFileSync('scripts/build-playground.ts', 'utf8');
+  assert.match(build, /new Resvg\(/);
+  assert.match(build, /gallery', `\$\{ex\.name\}\.png`/);
+  const main = readFileSync('playground/main.ts', 'utf8');
+  assert.match(main, /gallery\/\$\{ex\.name\}\.png/);
+  assert.match(main, /img\.loading = 'lazy'/);
+});

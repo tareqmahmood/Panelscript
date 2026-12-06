@@ -100,3 +100,11 @@ footer.site p { margin: 0; max-width: 60rem; }
   textarea { height: 45vh; max-height: 28rem; min-height: 14rem; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 }
+
+/* Render button and the "edited" / "rendering" states of the strip */
+button.primary { background: var(--ink); color: var(--paper); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #3a3734; }
+button.primary kbd { font: 0.75rem var(--mono); opacity: 0.7; margin-left: 0.3rem; }
+.strip-box.edited { border-style: dashed; border-color: var(--muted); }
+.strip-box.busy { cursor: progress; }
+.status.edited { color: var(--ink); }

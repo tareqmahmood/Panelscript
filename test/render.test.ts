@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { allStrips, readStrip } from './strips.ts';
 import { format, parse, renderAst, renderScript } from '../src/index.ts';
 
-const examples = readdirSync('examples').filter((f) => f.endsWith('.panel')).sort();
-const read = (f: string) => readFileSync(`examples/${f}`, 'utf8');
+const examples = allStrips();
+const read = readStrip;
 
 test('determinism: the same script renders a byte-identical SVG', () => {
   const text = read('sunday-scaries.panel');
@@ -79,6 +80,12 @@ test('rigs not drawn yet render as a labelled placeholder with a warning; cats, 
 test('width option sets the strip width', () => {
   const r = renderScript(read('sunday-scaries.panel'), { width: 900 });
   assert.match(r.svg, /^<svg[^>]* width="900"/);
+});
+
+test('width is a pure scale: the same picture at any width', () => {
+  const strip = (w: number) => renderScript(read('git-blame.panel'), { width: w }).svg.replace(/ width="\d+" height="\d+"/, '');
+  assert.equal(strip(2400), strip(1200));
+  assert.equal(strip(640), strip(1200));
 });
 
 test('renderAst falls back for characters missing from the AST cast', () => {

@@ -6,7 +6,8 @@
  *
  * Expressions are pixel/LED glyphs read from the same emotion vector as people's faces:
  *   ^^  happy (joyful, amused)        ><  squeezed (scared, embarrassed)
- *   ..  heavy-lidded (tired, unimpressed, smug)    O O  wide (surprised)
+ *   ..  heavy-lidded (tired, unimpressed)          O O  wide (surprised)
+ *   -_- half-lidded, glancing aside (smug), with a one-sided smirk
  *   \ / cross (annoyed)               X X  error (horrified)
  *   a loading spinner while `thinking`
  * plus a mouth line that smiles, frowns, wobbles or opens.
@@ -305,6 +306,13 @@ export function robotHead(o: RobotHeadIn): RobotHeadOut {
       case 'flat':
         led([[u - W, ev + H * 0.1], [u + W, ev + H * 0.1]], id);
         break;
+      case 'halflid': {
+        // -_- : a heavy lid bar with the pupil tucked under it, glancing to the facing side
+        const side = Math.sign(Math.sin(yaw * D2R)) || 1;
+        led([[u - W * 1.15, ev - H * 0.2], [u + W * 1.15, ev - H * 0.2]], id, ROBOT_ROLES.led, w * 1.2);
+        pixel(u + side * W * 0.5, ev + H * 0.62, 0.06, `${id}.pupil`);
+        break;
+      }
       default: {
         // neutral: tall LED pills, one taller with a skeptical skew
         const k = 1 + (sd === Math.sign(Math.sin(yaw * D2R) || 1) ? 0.25 * e.skew : 0);
@@ -353,16 +361,27 @@ export function robotHead(o: RobotHeadIn): RobotHeadOut {
     const pts: Pt[] = [];
     for (let i = 0; i <= n; i++) pts.push([-mw * 0.8 + (1.6 * mw * i) / n, mv + (i % 2 ? -0.045 : 0.045) - smile * 0.05]);
     led(pts, 'face.mouth');
+  } else if (e.skew > 0.6 && smile > 0.2) {
+    // a smirk: a flat line with one corner hooked up, on the facing side
+    const side = Math.sign(Math.sin(yaw * D2R)) || 1;
+    led([[-side * mw * 0.65, mv + 0.03], [side * mw * 0.3, mv + 0.03], [side * mw * 0.75, mv - 0.1 * Math.min(1, smile + 0.3)]], 'face.mouth');
+  } else if (e.skew > 0.6) {
+    // pulled to one side (curious, skeptical): a short flat line off-centre, tilted up a little
+    const side = Math.sign(Math.sin(yaw * D2R)) || 1;
+    led([[-side * mw * 0.35, mv + 0.01], [side * mw * 0.65, mv - 0.04 - smile * 0.04]], 'face.mouth');
   } else {
-    // a three-segment curve: corners up for a smile, down for a frown, one-sided for a smirk
-    const sk = e.skew * 0.1 * Math.sign(Math.sin(yaw * D2R) || 1);
+    // a three-segment curve: corners up for a smile, down for a frown; a skew lifts the corner on
+    // the facing side only (two opposite corners read as a squiggle)
+    const side = Math.sign(Math.sin(yaw * D2R)) || 1;
+    const sk = e.skew * 0.1;
     const c = smile * 0.12;
-    led([[-mw, mv - c - sk], [-mw * 0.4, mv + c * 0.5], [mw * 0.4, mv + c * 0.5], [mw, mv - c + sk]], 'face.mouth');
+    const lift = (u: number) => (Math.sign(u) === side ? sk : 0);
+    led([[-mw, mv - c - lift(-1)], [-mw * 0.4, mv + c * 0.5], [mw * 0.4, mv + c * 0.5], [mw, mv - c - lift(1)]], 'face.mouth');
   }
   return { pieces, mouth, mouthVisible: true, featurePts: feat, top };
 }
 
-export type EyeGlyph = 'normal' | 'happy' | 'squeeze' | 'x' | 'cross' | 'wide' | 'dots' | 'flat' | 'spinner';
+export type EyeGlyph = 'normal' | 'happy' | 'squeeze' | 'x' | 'cross' | 'wide' | 'dots' | 'flat' | 'halflid' | 'spinner';
 
 /** Which LED glyph an emotion vector shows (thresholds, so blends pick the dominant reading). */
 export function eyeGlyph(e: FaceParams, thinking: boolean): EyeGlyph {
@@ -372,6 +391,7 @@ export function eyeGlyph(e: FaceParams, thinking: boolean): EyeGlyph {
   if ((e.wob > 0.8 && e.wide > 0.5) || (e.blush > 0.7 && e.sweat > 0.3)) return 'squeeze';
   if (e.wide > 0.5) return 'wide';
   if (e.brow < -0.6) return 'cross';
+  if (e.lid < 0.65 && e.skew > 0.7 && e.mc > 0.2) return 'halflid';
   if (e.lid < 0.6) return 'dots';
   if (e.lid < 0.8) return 'flat';
   return 'normal';

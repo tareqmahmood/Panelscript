@@ -44,12 +44,12 @@ Fix and re-render before calling it done. Update snapshots only after visually c
 npm ci              install (scripts disabled)
 npm run build       dist/ (esbuild bundle + .d.ts) and bin/panelscript.js
 npm test            unit + snapshot tests
-npm run render      render examples/*.panel to SVG and PNG
+npm run render      render examples/*.panel to SVG and PNG (--all adds test/fixtures)
 npm run dev         serve the playground locally
 ```
 Conventions: TS strict, ESM, targets modern browsers and Node 20+; pure functions (script in, SVG out,
-no DOM); all randomness from a seeded PRNG; small files; every new pose, emotion or balloon type gets an
-example in `examples/`.
+no DOM); all randomness from a seeded PRNG; small files; every new pose, emotion or balloon type gets a
+strip in `test/fixtures/`. `examples/` holds only the 6 strips that are actually funny (user's bar).
 
 ## Status
 - M1 done: default style hybrid; styles are a library (study removed; see git history).

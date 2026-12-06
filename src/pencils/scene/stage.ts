@@ -17,7 +17,7 @@ import type { Prim } from '../../core/prim.ts';
 import { seedOf } from '../../core/prng.ts';
 import { buildCharacter } from '../character.ts';
 import type { BuiltCharacter } from '../character.ts';
-import { poseDef } from '../poses.ts';
+import { poseDef, poseSupport } from '../poses.ts';
 import { catDims, DEFAULT_CAT } from '../cat.ts';
 import { proportionsOf } from '../rig.ts';
 import type { BuildOptions, CharacterAnchors, CharacterSpec, EyeKit } from '../types.ts';
@@ -110,6 +110,12 @@ interface Slot {
 }
 
 const DEFAULT_HEAD_R = 24;
+/** Body yaw of a lone character whose partner is off panel: a slight turn, the face toward the camera. */
+const LONE_YAW = 22;
+/** World distance from the desk sitter to the desk's centre (its near edge is just past the knees). */
+const DESK_OFFSET = 95;
+/** Body yaw of the desk sitter toward the desk: near profile, so the hands reach the keyboard. */
+const DESK_YAW = 70;
 
 function headR(entry: CastEntry | undefined): number {
   if (!entry) return DEFAULT_HEAD_R;
@@ -119,7 +125,8 @@ function headR(entry: CastEntry | undefined): number {
 }
 
 const isCat = (e: CastEntry | undefined): boolean => e?.kind === 'figure' && e.spec.rig === 'cat';
-const sits = (c: CharPlan) => c.poses.includes('sitting');
+/** Sitting: a sitting base, or a gesture that prefers sitting (`typing`) with no base given. */
+const sits = (c: CharPlan) => c.poses.includes('sitting') || (!c.poses.includes('standing') && poseSupport(c.poses) === 'sit');
 /** Sitters that need a seat: people and legged robots (cats sit on the floor; a wheel base is its own seat). */
 const seated = (c: CharPlan, e: CastEntry | undefined): boolean =>
   sits(c) && e?.kind === 'figure' && e.spec.rig !== 'cat' && !(e.spec.rig === 'robot' && e.spec.robot?.wheels);
@@ -263,6 +270,32 @@ function speakersOf(p: PanelPlan): string[] {
     .map((c) => c.id);
 }
 
+/** Gestures whose hands a close-up should show (a hand at the face shows anyway). */
+const CHEST_GESTURES = ['arms crossed', 'thinking', 'shrugging', 'holding', 'pointing', 'waving', 'presenting', 'on phone'];
+
+/**
+ * For a close-up: the lowest hand (or held prop) of a chest-level gesture, so the camera can pull
+ * back and show it. Hands down at the hips don't count; that is a medium shot.
+ */
+function showTo(c: CharPlan, b: BuiltCharacter): { showTo?: number } {
+  if (!c.hold?.length && !c.poses.some((p) => CHEST_GESTURES.includes(p))) return {};
+  const { cy, r } = b.anchors.head;
+  let y = -Infinity;
+  for (const p of b.prims) {
+    const id = p.id ?? '';
+    if (!id.startsWith(`${c.id}.hand.`) && !id.startsWith(`${c.id}.prop.`)) continue;
+    for (const q of p.pts) y = Math.max(y, q[1]);
+  }
+  if (!Number.isFinite(y) || y > cy + 4 * r) return {};
+  return { showTo: y + 0.35 * r };
+}
+
+/** World x range from a desk sitter at `x` to most of their monitor. */
+function deskReach(x: number, dir: number): { x0: number; x1: number } {
+  const far = x + dir * (DESK_OFFSET - 5);
+  return { x0: Math.min(x, far), x1: Math.max(x, far) };
+}
+
 /** Stage every panel of a strip. Never throws for bad poses: falls back and warns. */
 export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<string, CastEntry>>, opts: StageOptions): StagedPanel[] {
   const rank = (id: string) => {
@@ -306,6 +339,38 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
   }
 
   const deskRooms = new Set(plans.filter((p) => p.props?.some((q) => q.on === 'desk' || q.on === 'table')).map((p) => p.setting.room));
+  const laptopRooms = new Set(plans.filter((p) => p.props?.some((q) => q.on === 'desk' && q.prop === 'laptop')).map((p) => p.setting.room));
+  // ---- the desk sitter of each room with a desk. If they type in any panel there, the desk
+  // stands to one side of them (the same side in every panel of the room) and they work at it: away
+  // from the others in the room, so the desk never stands between people; alone, the side an
+  // explicit facing on a typing line gives, else their right. If they never type (or
+  // type in a back view), the desk is centred behind them as a backdrop, as before.
+  const deskOf = new Map<string, { id: string; dir: number; side: boolean }>();
+  for (const [room, st] of stages) {
+    if (!st.setting.pieces.includes('desk')) continue;
+    const id = st.ids.find((i) => st.sitters.has(i));
+    if (id === undefined) continue;
+    const typingLines = plans.filter((p) => p.setting.room === room).map((p) => p.chars.find((q) => q.id === id)).filter((c): c is CharPlan => !!c && c.poses.includes('typing'));
+    if (!typingLines.length) {
+      deskOf.set(room, { id, dir: 1, side: false });
+      continue;
+    }
+    const given = typingLines.find((c) => c.view !== undefined || c.yaw !== undefined);
+    if (given && facingOf(given) === 0) {
+      // typing in a front or back view: the desk is a backdrop behind (or in front of) them
+      deskOf.set(room, { id, dir: 1, side: false });
+      continue;
+    }
+    const slots = slotsBy.get(room)!;
+    const x = slots.get(id)!.x;
+    const others = st.ids.filter((i) => i !== id).map((i) => slots.get(i)!.x);
+    let dir: number;
+    if (others.length) {
+      const mean = others.reduce((a, b) => a + b, 0) / others.length;
+      dir = mean > x ? -1 : 1;
+    } else dir = given ? facingOf(given) : 1;
+    deskOf.set(room, { id, dir, side: true });
+  }
   const lastPartner = new Map<string, string>();
   return plans.map((plan) => {
     const warnings: string[] = [];
@@ -365,6 +430,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     const headOf = (id: string): Pt => heads.get(id) ?? estimateHead(id);
 
     const built = new Map<string, { b: BuiltCharacter; yaw: number; heldTop?: number }>();
+    const deskFacing = new Set<string>();
     const buildOne = (c: CharPlan): { b: BuiltCharacter; yaw: number; heldTop?: number } => {
       const e = cast[c.id];
       const x = xOf(c.id);
@@ -372,6 +438,21 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const local = (p: Pt): Pt => [p[0] - x, p[1]];
       // an explicit view is honoured as written: no automatic head turn toward the partner
       const explicit = c.view !== undefined || c.yaw !== undefined;
+      const partnerHere = partner !== undefined && visible.some((o) => o.id === partner);
+      // staging defaults for the body (the head still turns toward the partner):
+      // - the desk sitter works at the desk: typing, or with nobody in the panel to talk to
+      // - a lone character (the partner is off panel) cheats toward the camera, a slight turn
+      //   toward where the partner was, so the face reads (never a back or a deep 3/4)
+      let autoYaw: number | undefined;
+      const dk = deskOf.get(plan.setting.room);
+      const typing = c.poses.includes('typing');
+      const deskSitter = !!dk?.side && dk.id === c.id && (sits(c) || typing);
+      // a sitter busy with something else (holding a prop, a gesture) faces the camera instead
+      const idle = !c.hold?.length && c.poses.every((p) => poseDef(p)?.layer !== 'gesture');
+      const atDesk = deskSitter && !explicit && !c.pointAt && (typing || (!partnerHere && idle));
+      // a close-up keeps more of the face: three-quarter instead of near profile
+      if (atDesk) autoYaw = dk!.dir * (close ? 45 : DESK_YAW);
+      else if (!explicit && !c.pointAt && partner !== undefined && !partnerHere) autoYaw = Math.sign(xOf(partner) - x || 1) * LONE_YAW;
       let lookAt: Pt | undefined = partner && !explicit ? local(headOf(partner)) : undefined;
       let target: Pt | undefined;
       if (c.pointAt) {
@@ -389,7 +470,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         else warnings.push(`${c.id} looks at '${c.look.target}', who isn't in this scene; ignored`);
       }
       const view = c.view;
-      let yaw = c.yaw;
+      let yaw = c.yaw ?? autoYaw;
       if (yaw === undefined && view !== undefined) {
         try {
           yaw = viewYaw(view);
@@ -406,6 +487,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         else if (t === 'right') lookAt = [600, hy];
         else lookAt = [Math.sign(Math.sin((resolved * Math.PI) / 180)) * 80, hy + (t === 'up' ? -400 : 400)];
       }
+      // working at the desk (auto, or an explicit facing toward it): the shot keeps the monitor in
+      if (deskSitter && (atDesk || (typing && Math.sign(Math.sin(((yaw ?? 0) * Math.PI) / 180)) === dk!.dir))) deskFacing.add(c.id);
       if (!e || e.kind === 'placeholder') {
         if (!e) warnings.push(`character '${c.id}' has no definition; drawing a placeholder`);
         const entry = e ?? { kind: 'placeholder' as const, id: c.id, rig: 'unknown', size: 'average' as const, color: 'teal', warnings: [] };
@@ -447,7 +530,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       if (p) lastPartner.set(c.id, p);
     }
 
-    // ---- camera
+    // ---- camera (the desk sitter's monitor belongs in the frame)
+    const dkPanel = deskOf.get(plan.setting.room);
     const subjects: Subject[] = visible.map((c) => {
       const { b, yaw, heldTop } = built.get(c.id)!;
       const x = xOf(c.id);
@@ -460,6 +544,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         headTop: close || heldTop === undefined ? b.anchors.headTop[1] : Math.min(b.anchors.headTop[1], heldTop),
         head: { cx: b.anchors.head.cx + x, cy: b.anchors.head.cy, r: b.anchors.head.r },
         facing: Math.abs(s) < 0.3 || Math.abs(yaw) > 100 ? 0 : Math.sign(s),
+        ...(dkPanel && deskFacing.has(c.id) ? { reach: deskReach(x, dkPanel.dir) } : {}),
+        ...(close ? showTo(c, b) : {}),
       };
     });
     const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}) });
@@ -471,8 +557,9 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       facing: subjects.find((s) => s.id === c.id)?.facing ?? 0,
       seat: plan.setting.seat,
     }));
-    const firstSitter = st.ids.find((id) => st.sitters.has(id));
-    const deskX = firstSitter !== undefined ? xOf(firstSitter) : 0;
+    const dk = deskOf.get(plan.setting.room);
+    const deskDir = dk?.dir ?? 1;
+    const deskX = dk !== undefined ? xOf(dk.id) + (dk.side ? deskDir * DESK_OFFSET : 0) : 0;
     const headBoxes: PanelBox[] = visible.map((c) => {
       const { b } = built.get(c.id)!;
       const a = mapAnchors(b.anchors, xOf(c.id), cam);
@@ -482,7 +569,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     });
     // once a prop stands on this room's desk, the desk's own mug is gone in every panel of the room
     const deskProps = deskRooms.has(plan.setting.room) && plan.setting.pieces.includes('desk');
-    const scenery = buildScenery({ setting: plan.setting, cam, sitters, deskX, shot: plan.shot.size, heads: headBoxes, deskProps });
+    const scenery = buildScenery({ setting: plan.setting, cam, sitters, deskX, deskDir, deskLaptop: laptopRooms.has(plan.setting.room), shot: plan.shot.size, heads: headBoxes, deskProps });
     const backdrop = scenery.prims;
 
     // ---- characters, back to front: earlier mentions first, pointers last so the gesture reads

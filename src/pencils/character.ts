@@ -66,7 +66,7 @@ export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): Bu
   // Facing left is facing right mirrored: build at |yaw| and flip x.
   const mirror = yaw < 0;
   const flip = (p: Pt | undefined) => (p && mirror ? mirrorPt(p) : p);
-  const out = buildCanonical(spec, opts, pose, params, Math.abs(yaw), flip(opts.target), flip(opts.lookAt), mirror ? -(opts.headYaw ?? 0) : opts.headYaw);
+  const out = buildCanonical(spec, opts, pose, params, Math.abs(yaw), flip(opts.target), flip(opts.lookAt), opts.headYaw === undefined ? undefined : mirror ? -opts.headYaw : opts.headYaw);
   return mirror ? mirrored(spec.id, out) : out;
 }
 

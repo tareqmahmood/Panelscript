@@ -1,0 +1,18 @@
+title: Git Blame
+
+character kenji: average, slim, fair skin, fade, blazer, palette navy
+character sam: short, plus-size, skin light, auburn curly bob, t-shirt, palette mustard
+character grace: short, elderly, skin deep, white coily puff, round glasses, cardigan, palette red
+
+panel wide: office, morning
+  caption: "Monday, 9:02 AM."
+  kenji (sitting, typing, annoyed) thinks: "Who wrote this garbage?"
+
+panel medium: office, morning
+  kenji (standing, arms raised, annoyed 0.7, horrified 0.3) shouts: "Whoever wrote this is FIRED!"
+
+panel medium: office, morning
+  sam (standing, leaning, worried) whispers: "Should we tell him?"
+  grace (standing, arms crossed, smug) whispers: "Let him run git blame."
+
+panel close-up: kenji (sitting, embarrassed 0.6, smug 0.4): "...Hm. Actually, it's rather clever."

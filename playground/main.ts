@@ -1,6 +1,8 @@
 // Panelscript playground: textarea in, SVG strip out, entirely in the browser.
 // The strip is shown as an <img> from a blob: URL, so rendered SVG can never run script
 // in the page, whatever a script's props contain.
+// Rendering is explicit (Render button or Ctrl/Cmd+Enter; also on load, gallery click and style
+// change): a render takes ~100 ms, so typing does no rendering work at all.
 import { renderScript, builtinStyles } from '../src/index.ts';
 import type { Diagnostic } from '../src/index.ts';
 import { decodeScript, encodeScript } from './share.ts';
@@ -10,7 +12,6 @@ interface Example { name: string; title: string; text: string }
 declare const __EXAMPLES__: Example[];
 const EXAMPLES: Example[] = __EXAMPLES__;
 const START = 'absolutely-right';
-const DEBOUNCE_MS = 150;
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -28,12 +29,19 @@ const gallery = $<HTMLUListElement>('gallery');
 const btnSvg = $<HTMLButtonElement>('download-svg');
 const btnPng = $<HTMLButtonElement>('download-png');
 const btnLink = $<HTMLButtonElement>('copy-link');
+const btnRender = $<HTMLButtonElement>('render');
 
 let lastSvg = '';
 let lastTitle = 'panelscript';
 let stripUrl = '';
-let timer: ReturnType<typeof setTimeout> | undefined;
 let hashSeq = 0;
+let renderSeq = 0;
+let busy = false;
+/** What the strip and the diagnostics currently show: the text and style of the last render. */
+let rendered: { text: string; style: string } | null = null;
+let statusText = '';
+
+if (/Mac|iPhone|iPad/.test(navigator.platform)) $('render-key').textContent = '\u2318 Enter';
 
 // ---------- styles ----------
 for (const name of Object.keys(builtinStyles)) {
@@ -50,46 +58,92 @@ const titleOf = (text: string): string => {
 };
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'panelscript';
 
-function showSvg(svg: string): void {
+/** Show an SVG once it has decoded, so the old strip stays up until the new one can be drawn. */
+async function showSvg(svg: string, seq: number): Promise<boolean> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const pre = new Image();
+  pre.src = url;
+  try {
+    await pre.decode();
+  } catch {
+    // a decode failure still gets shown (the broken-image state is the honest answer)
+  }
+  if (seq !== renderSeq) {
+    URL.revokeObjectURL(url);
+    return false;
+  }
   stripImg.src = url;
   if (stripUrl) URL.revokeObjectURL(stripUrl);
   stripUrl = url;
+  return true;
 }
 
-function render(): void {
+const nextPaint = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+
+function setStatus(text: string): void {
+  statusText = text;
+  refreshEdited();
+}
+
+/** Mark the strip as out of date while the editor differs from what was last rendered. */
+function refreshEdited(): void {
+  const edited = !busy && !!rendered && (rendered.text !== editor.value || rendered.style !== styleSel.value);
+  stripBox.classList.toggle('edited', edited);
+  status.classList.toggle('edited', edited);
+  status.textContent = edited ? 'Edited: press Render to update' : statusText;
+}
+
+async function render(): Promise<void> {
+  const seq = ++renderSeq;
+  busy = true;
+  stripBox.classList.add('busy');
+  btnRender.disabled = true;
+  setStatus('Rendering\u2026');
+  await nextPaint(); // let "Rendering..." paint before the main thread is busy
+  if (seq !== renderSeq) return;
   const text = editor.value;
-  const style = styleSel.value || undefined;
+  const style = styleSel.value;
   const t0 = performance.now();
   let svg = '';
   let diagnostics: Diagnostic[] = [];
   let warnings: string[] = [];
   try {
-    ({ svg, diagnostics, warnings } = renderScript(text, { style }));
+    ({ svg, diagnostics, warnings } = renderScript(text, { style: style || undefined }));
   } catch (e) {
     warnings = [`internal error: ${e instanceof Error ? e.message : String(e)}`];
     diagnostics = [{ severity: 'error', line: 1, col: 1, endCol: 1, code: 'internal', message: 'The renderer crashed on this script. Please report it.' }];
   }
   const ms = Math.round(performance.now() - t0);
+  rendered = { text, style };
+  showDiagnostics(diagnostics, warnings);
+  void updateHash(text);
   const errors = diagnostics.filter((d) => d.severity === 'error').length;
+  let msg: string;
   if (!errors && svg) {
     lastSvg = svg;
     lastTitle = titleOf(text);
-    showSvg(svg);
+    if (!(await showSvg(svg, seq))) return;
     stripBox.classList.remove('stale');
-    status.textContent = `Rendered in ${ms} ms`;
+    msg = `Rendered in ${ms} ms`;
   } else if (!lastSvg && svg) {
     // No good render yet (e.g. a broken shared link): show the library's error sheet.
-    showSvg(svg);
+    if (!(await showSvg(svg, seq))) return;
     stripBox.classList.remove('stale');
-    status.textContent = `${errors} error${errors === 1 ? '' : 's'}`;
+    msg = `${errors} error${errors === 1 ? '' : 's'}`;
   } else {
     stripBox.classList.add('stale');
-    status.textContent = `${errors} error${errors === 1 ? '' : 's'}: showing the last good render`;
+    msg = `${errors} error${errors === 1 ? '' : 's'}: showing the last good render`;
   }
+  busy = false;
+  stripBox.classList.remove('busy');
+  btnRender.disabled = false;
   btnSvg.disabled = btnPng.disabled = !lastSvg;
-  showDiagnostics(diagnostics, warnings);
-  void updateHash(text);
+  setStatus(msg);
+}
+
+/** Render unless the strip already shows the editor's text and style. */
+async function renderIfEdited(): Promise<void> {
+  if (!rendered || rendered.text !== editor.value || rendered.style !== styleSel.value) await render();
 }
 
 function showDiagnostics(diags: Diagnostic[], warnings: string[]): void {
@@ -139,11 +193,6 @@ function selectLine(line: number): void {
   editor.scrollTop = Math.max(0, (n - 1) * lh - editor.clientHeight / 3);
 }
 
-const schedule = (): void => {
-  clearTimeout(timer);
-  timer = setTimeout(render, DEBOUNCE_MS);
-};
-
 // ---------- share ----------
 async function updateHash(text: string): Promise<void> {
   const seq = ++hashSeq;
@@ -174,11 +223,13 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-btnSvg.addEventListener('click', () => {
+btnSvg.addEventListener('click', async () => {
+  await renderIfEdited();
   if (lastSvg) download(new Blob([lastSvg], { type: 'image/svg+xml' }), `${slug(lastTitle)}.svg`);
 });
 
 btnPng.addEventListener('click', async () => {
+  await renderIfEdited();
   if (!lastSvg) return;
   const url = URL.createObjectURL(new Blob([lastSvg], { type: 'image/svg+xml' }));
   try {
@@ -198,15 +249,14 @@ btnPng.addEventListener('click', async () => {
     if (!png) throw new Error('PNG encoding failed');
     download(png, `${slug(lastTitle)}.png`);
   } catch (e) {
-    status.textContent = `PNG export failed: ${e instanceof Error ? e.message : String(e)}`;
+    setStatus(`PNG export failed: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     URL.revokeObjectURL(url);
   }
 });
 
 btnLink.addEventListener('click', async () => {
-  clearTimeout(timer);
-  render();
+  // the link carries the editor's text as it is now, rendered or not
   await updateHash(editor.value);
   const label = btnLink.textContent;
   try {
@@ -219,12 +269,19 @@ btnLink.addEventListener('click', async () => {
 });
 
 // ---------- editor ----------
-editor.addEventListener('input', schedule);
-styleSel.addEventListener('change', render);
+// Typing only compares strings (to show "edited"); rendering waits for Render or Ctrl/Cmd+Enter.
+editor.addEventListener('input', refreshEdited);
+styleSel.addEventListener('change', () => void render());
+btnRender.addEventListener('click', () => void render());
 
 // Tab indents (indentation matters in .panel scripts). Press Esc first to Tab out of the editor.
 let tabEscapes = false;
 editor.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    void render();
+    return;
+  }
   if (e.key === 'Escape') {
     tabEscapes = true;
     return;
@@ -233,7 +290,7 @@ editor.addEventListener('keydown', (e) => {
     e.preventDefault();
     const { selectionStart: s, selectionEnd: end } = editor;
     editor.setRangeText('  ', s, end, 'end');
-    schedule();
+    refreshEdited();
   }
   tabEscapes = false;
 });
@@ -242,8 +299,7 @@ editor.addEventListener('keydown', (e) => {
 function loadExample(ex: Example): void {
   editor.value = ex.text;
   editor.scrollTop = 0;
-  clearTimeout(timer);
-  render();
+  void render();
   editor.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -252,7 +308,7 @@ for (const ex of EXAMPLES) {
   const btn = document.createElement('button');
   btn.type = 'button';
   const img = document.createElement('img');
-  img.src = `gallery/${ex.name}.svg`;
+  img.src = `gallery/${ex.name}.png`; // small PNG made at build time; the script is inlined
   img.alt = '';
   img.loading = 'lazy';
   img.decoding = 'async';
@@ -266,7 +322,7 @@ for (const ex of EXAMPLES) {
 }
 
 window.addEventListener('hashchange', async () => {
-  if (await loadFromHash()) render();
+  if (await loadFromHash()) void render();
 });
 
 // ---------- start ----------
@@ -275,5 +331,5 @@ void (async () => {
     const start = EXAMPLES.find((e) => e.name === START) ?? EXAMPLES[0];
     editor.value = start?.text ?? '';
   }
-  render();
+  void render();
 })();

@@ -32,8 +32,12 @@ export interface BackdropInput {
   cam: Camera;
   /** Seats to draw under sitters (chairs, stools, crates) for settings without a fixed seat. */
   sitters: readonly Sitter[];
-  /** World x of the desk (office), usually under the first sitter. */
+  /** World x of the desk (office), usually in front of the first sitter. */
   deskX?: number;
+  /** Which way the desk sitter works (1: desk on their right, -1: on their left). */
+  deskDir?: number;
+  /** A laptop stands on the desk: leave the monitor off. */
+  deskLaptop?: boolean;
   /** Shot size (default wide): medium and closer shots cheat set pieces into frame. */
   shot?: ShotSize;
   /** Panel boxes of the heads: busy pieces keep out from behind them. */
@@ -199,21 +203,30 @@ function bench(c: Ctx, x: number, seat: number): void {
   surface(c, 'bench', x - 98, x + 98, y - 1.5);
 }
 
-function desk(c: Ctx, x: number, night: boolean, clear = false): void {
-  if (night) {
+/**
+ * An office desk with a monitor. `dir` is the side the sitter works from: 1 when the desk stands
+ * to the sitter's right (they face right), -1 mirrored, so the drawers and the monitor's far end
+ * are always away from the chair.
+ */
+function desk(c: Ctx, x: number, night: boolean, clear = false, dir = 1, monitor = true): void {
+  const X = (v: number) => x + dir * v;
+  const RR = (x0: number, y0: number, x1: number, y1: number) => R(c, Math.min(X(x0), X(x1)), y0, Math.max(X(x0), X(x1)), y1);
+  if (night && monitor) {
     // the screen's glow on the wall behind it
-    emit(c, 'fill', E(c, x - 8, -92, 86, 58, 36), 'denim', 'desk.glow.1');
-    emit(c, 'fill', E(c, x - 8, -92, 60, 40, 36), 'lamp', 'desk.glow.0', { shade: true, opacity: 0.8 });
+    emit(c, 'fill', E(c, X(-8), -92, 86, 58, 36), 'denim', 'desk.glow.1');
+    emit(c, 'fill', E(c, X(-8), -92, 60, 40, 36), 'lamp', 'desk.glow.0', { shade: true, opacity: 0.8 });
   }
-  emit(c, 'shape', R(c, x + 24, -50, x + 72, 0), 'wood', 'desk.drawers', { smooth: false, weight: NEAR, shade: true });
-  for (const [i, y] of [-34, -18].entries()) emit(c, 'line', [P(c, x + 24, y), P(c, x + 72, y)], undefined, `desk.drawer.${i}`, { closed: false, smooth: false, weight: FAR });
-  emit(c, 'shape', R(c, x - 76, -50, x - 68, 0), 'wood', 'desk.leg', { smooth: false, weight: NEAR });
-  emit(c, 'shape', R(c, x - 80, -57, x + 78, -50), 'wood', 'desk.top', { smooth: false, weight: NEAR, shade: true });
-  emit(c, 'shape', T(c, [[x - 8, -58], [x - 8, -70]], 5), 'dark', 'desk.monitor.stand', { weight: NEAR });
-  emit(c, 'shape', R(c, x - 44, -112, x + 28, -68), 'dark', 'desk.monitor', { smooth: false, weight: NEAR });
-  emit(c, 'shape', R(c, x - 40, -108, x + 24, -72), night ? 'lamp' : 'denim', 'desk.screen', { smooth: false, weight: FAR, shade: !night });
-  if (!clear) emit(c, 'shape', R(c, x + 44, -70, x + 56, -57), 'white', 'desk.mug', { smooth: false, weight: FAR });
-  surface(c, 'desk', x - 80, x + 78, -57);
+  emit(c, 'shape', RR(24, -50, 72, 0), 'wood', 'desk.drawers', { smooth: false, weight: NEAR, shade: true });
+  for (const [i, y] of [-34, -18].entries()) emit(c, 'line', [P(c, X(24), y), P(c, X(72), y)], undefined, `desk.drawer.${i}`, { closed: false, smooth: false, weight: FAR });
+  emit(c, 'shape', RR(-76, -50, -68, 0), 'wood', 'desk.leg', { smooth: false, weight: NEAR });
+  emit(c, 'shape', RR(-80, -57, 78, -50), 'wood', 'desk.top', { smooth: false, weight: NEAR, shade: true });
+  if (monitor) {
+    emit(c, 'shape', T(c, [[X(-8), -58], [X(-8), -70]], 5), 'dark', 'desk.monitor.stand', { weight: NEAR });
+    emit(c, 'shape', RR(-44, -112, 28, -68), 'dark', 'desk.monitor', { smooth: false, weight: NEAR });
+    emit(c, 'shape', RR(-40, -108, 24, -72), night ? 'lamp' : 'denim', 'desk.screen', { smooth: false, weight: FAR, shade: !night });
+  }
+  if (!clear) emit(c, 'shape', RR(44, -70, 56, -57), 'white', 'desk.mug', { smooth: false, weight: FAR });
+  surface(c, 'desk', Math.min(X(-80), X(78)), Math.max(X(-80), X(78)), -57);
 }
 
 function seatPiece(c: Ctx, st: Sitter): void {
@@ -295,7 +308,7 @@ export function buildScenery(input: BackdropInput): Scenery {
       } else tree(c, 178, s.season, 0);
     }
   }
-  if (has('desk')) desk(c, input.deskX ?? 0, s.time === 'night', input.deskProps);
+  if (has('desk')) desk(c, input.deskX ?? 0, s.time === 'night', input.deskProps, input.deskDir ?? 1, !input.deskLaptop);
   if (has('bench')) bench(c, 0, s.seat.height);
   for (const st of input.sitters) if (s.seat.kind !== 'bench' && s.seat.kind !== 'kerb') seatPiece(c, st);
   return { prims: c.out, avoid: c.avoid, surfaces: [...c.surfaces!, floor()] };

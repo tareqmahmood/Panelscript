@@ -27,7 +27,10 @@ import { StyleBook } from './styles.ts';
 export interface RenderOptions {
   /** Strip style; overrides the script's `style:` line. Per-panel `(style x)` still applies. */
   style?: string;
-  /** Strip width in px (default 1200). */
+  /**
+   * Output width in px (default 1200). The strip is always laid out at 1200 and scaled, so any
+   * width gives the same picture.
+   */
   width?: number;
   /**
    * Your own packs (plain data, see docs/packs.md). A script turns one on with `use: <id>`, like
@@ -86,7 +89,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   const propsOf = propBookFor(ast, packs);
   warnings.push(...propsOf.warnings);
   const people = plan.panels.map((pp) => (pp.subjects && pp.panel.shot.size.includes('close') ? pp.subjects.length : pp.chars.length));
-  const layout = layoutStrip(ast.panels.map((p) => p.shot.size), { width: widthOf(opts), gutter: stripStyle.panel.gutter, title: !!ast.title?.value, people });
+  const layout = layoutStrip(ast.panels.map((p) => p.shot.size), { width: DEFAULT_WIDTH, gutter: stripStyle.panel.gutter, title: !!ast.title?.value, people });
 
   const styles = ast.panels.map((p) => (p.style ? book.get(p.style.value) : stripStyle));
   const staged = stageStrip(
@@ -142,8 +145,11 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   });
   for (const d of borderCtx.defs) addDef(d);
   warnings.push(...book.warnings);
+  // the layout is fixed at DEFAULT_WIDTH; another width is a pure scale of the same picture
+  const outW = widthOf(opts);
+  const outH = Math.round((layout.height * outW) / layout.width);
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${layout.width} ${layout.height}" width="${outW}" height="${outH}">` +
     (ast.title ? `<title>${escapeXml(ast.title.value)}</title>` : '') +
     `<defs>${[...defs.values()].join('')}</defs>\n${body.join('\n')}\n</svg>\n`;
   return { svg, diagnostics: [], warnings: dedupe(warnings) };

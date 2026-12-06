@@ -147,7 +147,7 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
   facepalm: {
     layer: 'gesture',
     limbs: { 'forelimb.primary': { reach: { at: 'face', pole: [0.55, 1, 0.5] }, hand: 'open' } },
-    add: { 'head.pitch': 14, 'head.drop': 2 },
+    add: { 'head.pitch': 6, 'head.drop': 2 },
   },
   thinking: {
     layer: 'gesture',

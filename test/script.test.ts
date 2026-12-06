@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { format, parse, stripLocations } from '../src/script/index.ts';
 import type { Diagnostic } from '../src/script/index.ts';
+import { readStrip } from './strips.ts';
 
 const EXAMPLES = ['sunday-scaries', 'deadline', 'the-first-bike', 'firmware-update'];
-const read = (name: string) => readFileSync(join(process.cwd(), 'examples', `${name}.panel`), 'utf8');
+const read = readStrip;
 const errors = (ds: Diagnostic[]) => ds.filter((d) => d.severity === 'error');
 const show = (ds: Diagnostic[]) => ds.map((d) => `${d.line}:${d.col} ${d.code} ${d.message}`).join('\n');
 

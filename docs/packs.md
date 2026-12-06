@@ -18,9 +18,9 @@ pack name gets a did-you-mean (`use: offce` → `did you mean 'office'?`).
 
 | pack | provides | example |
 |---|---|---|
-| `office` | props `whiteboard-marker`, `sticky-wall`, `coffee-machine`; poses `presenting`, `on phone` (hand at the ear; `holding phone` puts the phone there); emotions `deadpan`, `burnt-out`; settings `war room`, `standup`, `break room`, `all hands` | `examples/quick-sync.panel` |
-| `pets` | coats `siamese`, `bengal`, `russian-blue`, `cow`, `dalmatian`; cats `mochi`, `biscuit`, `void`, `moo`; dogs `byte`, `pixel` | `examples/code-review.panel` |
-| `noir` | style `noir` (extends bold: mono, heavy blacks, rain-streak screen instead of dots, typewriter-spaced lower-case captions on paper); settings `rainy street`, `back alley`, `detective office`, `stakeout` | `examples/the-last-commit.panel` |
+| `office` | props `whiteboard-marker`, `sticky-wall`, `coffee-machine`; poses `presenting`, `on phone` (hand at the ear; `holding phone` puts the phone there); emotions `deadpan`, `burnt-out`; settings `war room`, `standup`, `break room`, `all hands` | `test/fixtures/quick-sync.panel` |
+| `pets` | coats `siamese`, `bengal`, `russian-blue`, `cow`, `dalmatian`; cats `mochi`, `biscuit`, `void`, `moo`; dogs `byte`, `pixel` | `test/fixtures/code-review.panel` |
+| `noir` | style `noir` (extends bold: mono, heavy blacks, rain-streak screen instead of dots, typewriter-spaced lower-case captions on paper); settings `rainy street`, `back alley`, `detective office`, `stakeout` | `test/fixtures/the-last-commit.panel` |
 
 Pack characters can be used without a `character` line (`mochi (loaf, smug)`). A script
 `character mochi: ...` line builds on the pack's look; its words come after the pack's.

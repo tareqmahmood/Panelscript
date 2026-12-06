@@ -627,7 +627,7 @@ prop fire-extinguisher height 0.95 grip 40 12:
     <rect x="20" y="30" width="40" height="106" rx="16" fill="#c8553d"/>
     <rect x="25" y="62" width="30" height="30" rx="3" fill="#ffffff"/>
   </svg>
-# burning-gpu is drawn the same way (see examples/scaling-laws.panel)
+# burning-gpu is drawn the same way (see test/fixtures/ for full strips)
 
 panel wide: server room
   prop burning-gpu on table, near diego
@@ -635,8 +635,8 @@ panel wide: server room
   noor (standing, holding fire-extinguisher, horrified): "Learning WHAT?"
 ```
 
-Full strips: `examples/rubber-duck.panel` (built-in props) and `examples/scaling-laws.panel`
-(three Claude-drawn props).
+Full strips: `test/fixtures/rubber-duck.panel` (built-in props) and `examples/safety-eval.panel`
+(a Claude-drawn clipboard).
 
 ## 7. Packs: storage, loading, galleries
 

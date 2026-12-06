@@ -35,6 +35,10 @@ export interface Subject {
   head: { cx: number; cy: number; r: number };
   /** -1 facing screen left, 1 facing right, 0 front or back. */
   facing: number;
+  /** World x range of set dressing the shot should include with the subject (a desk sitter's monitor); wide and medium shots. */
+  reach?: { x0: number; x1: number };
+  /** World y a close-up should show down to: the hands of a chest-level gesture (arms crossed, holding, thinking). */
+  showTo?: number;
 }
 
 export const toPanel = (cam: Camera, p: Pt): Pt => [p[0] * cam.s + cam.tx, p[1] * cam.s + cam.ty];
@@ -91,8 +95,8 @@ export function frame(shot: { size: ShotSize; angle?: ShotAngle }, panel: { w: n
 function union(subjects: readonly Subject[]) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, top = Infinity;
   for (const s of subjects) {
-    x0 = Math.min(x0, s.box.x0);
-    x1 = Math.max(x1, s.box.x1);
+    x0 = Math.min(x0, s.box.x0, s.reach?.x0 ?? Infinity);
+    x1 = Math.max(x1, s.box.x1, s.reach?.x1 ?? -Infinity);
     y0 = Math.min(y0, s.box.y0);
     top = Math.min(top, s.headTop);
   }
@@ -121,9 +125,13 @@ function medium(w: number, h: number, subjects: readonly Subject[], room = HEADR
   const r = Math.max(...subjects.map((q) => q.head.r));
   const hx0 = Math.min(...subjects.map((q) => q.head.cx));
   const hx1 = Math.max(...subjects.map((q) => q.head.cx));
-  const span = Math.max(hx1 - hx0 + 3.6 * r, (u.x1 - u.x0) * 0.85) + 20;
+  // set dressing that belongs to the beat (a desk sitter's monitor) stays in the frame
+  const ex0 = Math.min(hx0 - 2 * r, ...subjects.map((q) => q.reach?.x0 ?? Infinity));
+  const ex1 = Math.max(hx1 + 2 * r, ...subjects.map((q) => q.reach?.x1 ?? -Infinity));
+  const reach = subjects.some((q) => q.reach) ? ex1 - ex0 : 0;
+  const span = Math.max(hx1 - hx0 + 3.6 * r, reach, (u.x1 - u.x0) * 0.85) + 20;
   s = Math.min(s, (w * 0.9) / span);
-  const cx = (Math.max(u.x0, hx0 - 2 * r) + Math.min(u.x1, hx1 + 2 * r)) / 2;
+  const cx = (Math.max(u.x0, ex0) + Math.min(u.x1, ex1)) / 2;
   const headP = h * room;
   return { s, tx: w / 2 - cx * s, ty: headP - u.top * s, horizonY: 0, w, h };
 }
@@ -144,7 +152,16 @@ function closeUp(w: number, h: number, subjects: readonly Subject[], extreme: bo
   // the chin sits at a fixed height, so a narrow panel (smaller head) still crops at the chest
   // When the panel is narrow (smaller head) the head sits lower, so the cut stays about one head
   // radius below the chin and seated hands stay out of frame.
-  const py = extreme ? h * 0.52 : Math.min(h * 0.7, Math.max(h * (lettered ? 0.8 : 0.81) - r * s, h - 2.05 * r * s));
+  let py = extreme ? h * 0.52 : Math.min(h * 0.7, Math.max(h * (lettered ? 0.8 : 0.81) - r * s, h - 2.05 * r * s));
+  // a chest-level gesture is the point of the shot: pull back to head and chest so the hands show
+  // at the bottom edge, keeping room above the head for a balloon
+  const show = extreme ? -Infinity : Math.max(...subjects.map((q) => q.showTo ?? -Infinity));
+  if (Number.isFinite(show) && (show - cy) * s + py > h * 0.95) {
+    const top = h * (lettered ? 0.26 : 0.1);
+    const d = Math.max(0, show - cy) + 1.3 * r;
+    s = Math.min(s, (h * 0.95 - top) / d);
+    py = top + 1.3 * r * s;
+  }
   return { s, tx: px - cx * s, ty: py - cy * s, horizonY: 0, w, h };
 }
 
