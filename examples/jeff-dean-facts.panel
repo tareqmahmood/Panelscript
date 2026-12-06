@@ -3,13 +3,13 @@ title: Jeff Dean Facts
 character mia: short, round glasses, messy bun, palette teal
 character rex: tall, scruffy beard, hoodie, palette mustard
 
-panel wide: office
+panel wide: kitchen, night
   mia (sitting, slumped, tired): "My build has 214 warnings."
   rex (standing, smug): "Compilers don't warn Jeff Dean."
 
-panel medium: office
+panel medium: kitchen, night
   rex (standing, pointing at mia, smug): "Jeff Dean warns *compilers.*"
   mia (sitting, annoyed)
 
-panel close-up: park bench, night
+panel close-up: kitchen, night
   mia (annoyed 0.6, amused 0.4): "Cool. Can he warn mine?"
