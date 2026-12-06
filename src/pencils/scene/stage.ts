@@ -24,7 +24,8 @@ import { resolveYaw, viewYaw } from '../views.ts';
 import type { ShorthandResult } from '../shorthand.ts';
 import { frame } from './camera.ts';
 import type { Camera, ShotAngle, ShotSize, Subject } from './camera.ts';
-import { buildBackdrop } from './pieces.ts';
+import { buildScenery } from './pieces.ts';
+import type { PanelBox } from './draw.ts';
 import type { Sitter } from './pieces.ts';
 import type { Setting } from './settings.ts';
 
@@ -45,6 +46,8 @@ export interface CharPlan {
   face?: Record<string, number>;
   pointAt?: string;
   speaks: boolean;
+  /** Order of this character's first line in the panel (0 = speaks first). */
+  firstLine?: number;
 }
 
 export interface PanelPlan {
@@ -71,6 +74,8 @@ export interface StagedCharacter {
 export interface StagedPanel {
   cam: Camera;
   backdrop: Prim[];
+  /** Panel boxes balloons should keep clear of: key set pieces (lamp heads, clocks). */
+  avoid: PanelBox[];
   characters: StagedCharacter[];
   warnings: string[];
 }
@@ -224,16 +229,25 @@ function mapAnchors(a: CharacterAnchors, x: number, cam: Camera): CharacterAncho
   };
 }
 
+/** Speakers of a panel in the order of their first line. */
+function speakersOf(p: PanelPlan): string[] {
+  return p.chars
+    .map((c, i) => ({ id: c.id, k: c.speaks ? (c.firstLine ?? i) : Infinity }))
+    .filter((c) => c.k !== Infinity)
+    .sort((a, b) => a.k - b.k)
+    .map((c) => c.id);
+}
+
 /** Stage every panel of a strip. Never throws for bad poses: falls back and warns. */
 export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<string, CastEntry>>, opts: StageOptions): StagedPanel[] {
   const rank = (id: string) => {
     const i = opts.order.indexOf(id);
     return i < 0 ? 1e6 : i;
   };
-  // ---- one stage per setting key
-  const stages = new Map<string, { ids: string[]; sitters: Set<string>; setting: Setting; rules: SideRule[] }>();
-  for (const p of plans) {
-    const st = stages.get(p.setting.key) ?? { ids: [], sitters: new Set<string>(), setting: p.setting, rules: [] };
+  // ---- one stage per room (the same room at another time of day is the same stage)
+  const stages = new Map<string, { ids: string[]; sitters: Set<string>; setting: Setting; rules: SideRule[]; votes: Map<string, number> }>();
+  plans.forEach((p, pi) => {
+    const st = stages.get(p.setting.room) ?? { ids: [], sitters: new Set<string>(), setting: p.setting, rules: [], votes: new Map<string, number>() };
     for (const c of p.chars) {
       if (!st.ids.includes(c.id)) st.ids.push(c.id);
       if (sits(c) && cast[c.id]?.kind === 'human') st.sitters.add(c.id);
@@ -241,11 +255,27 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const f = facingOf(c);
       if (t && t !== c.id && f !== 0) st.rules.push({ a: t, b: c.id, side: f });
     }
-    stages.set(p.setting.key, st);
-  }
+    // reading order: whoever speaks first in a panel should stand to the left (earlier panels weigh a little more)
+    const sp = speakersOf(p);
+    for (let i = 0; i < sp.length; i++)
+      for (let j = i + 1; j < sp.length; j++) {
+        const k = `${sp[i]}|${sp[j]}`;
+        st.votes.set(k, (st.votes.get(k) ?? 0) + 1 + 0.01 * (plans.length - pi));
+      }
+    stages.set(p.setting.room, st);
+  });
   const slotsBy = new Map<string, Map<string, Slot>>();
   for (const [key, st] of stages) {
     st.ids.sort((a, b) => rank(a) - rank(b));
+    const net = (a: string, b: string) => (st.votes.get(`${a}|${b}`) ?? 0) - (st.votes.get(`${b}|${a}`) ?? 0);
+    // insertion sort by pairwise votes; characters with no vote between them keep mention order
+    const ids: string[] = [];
+    for (const id of st.ids) {
+      let at = ids.length;
+      for (let i = ids.length - 1; i >= 0; i--) if (net(id, ids[i]!) > 0) at = i;
+      ids.splice(at, 0, id);
+    }
+    st.ids = ids;
     applySideRules(st.ids, st.rules);
     slotsBy.set(key, layoutStage(st.ids, cast, st.setting, st.sitters));
   }
@@ -253,8 +283,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
   const lastPartner = new Map<string, string>();
   return plans.map((plan) => {
     const warnings: string[] = [];
-    const slots = slotsBy.get(plan.setting.key)!;
-    const st = stages.get(plan.setting.key)!;
+    const slots = slotsBy.get(plan.setting.room)!;
+    const st = stages.get(plan.setting.room)!;
     const close = plan.shot.size === 'close-up' || plan.shot.size === 'extreme close-up';
     const subjectIds = close && plan.subjects?.length ? plan.subjects : plan.chars.map((c) => c.id);
     // close-ups show only their subjects
@@ -277,6 +307,12 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       ids.forEach((id, i) => cheat.set(id, mean + xs[i]! - m2));
     }
     const xOf = (id: string) => cheat.get(id) ?? slots.get(id)?.x ?? 0;
+    {
+      const sp = speakersOf(plan).filter((id) => visible.some((c) => c.id === id));
+      for (let i = 0; i + 1 < sp.length; i++)
+        if (xOf(sp[i]!) > xOf(sp[i + 1]!))
+          warnings.push(`${sp[i]} speaks before ${sp[i + 1]} but stands to their right (kept for continuity with other panels in this place); balloons stack top to bottom, so check the reading order`);
+    }
 
     const partnerOf = (c: CharPlan): string | undefined => {
       const others = visible.filter((o) => o.id !== c.id);
@@ -316,6 +352,10 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         if (c.pointAt === c.id) warnings.push(`${c.id} points at themself; pointing forward instead`);
         else if (slots.has(c.pointAt)) target = local(headOf(c.pointAt));
         else warnings.push(`${c.id} points at '${c.pointAt}', who isn't in this scene; pointing forward instead`);
+      } else if (c.poses.includes('pointing') && partner) {
+        // `pointing` with no target aims at the other character (if they're on the side being faced)
+        const f = facingOf(c);
+        if (!explicit || f === 0 || Math.sign(xOf(partner) - x) === f) target = local(headOf(partner));
       }
       let headYaw = c.headYaw;
       if (c.look?.target) {
@@ -399,7 +439,15 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     }));
     const firstSitter = st.ids.find((id) => st.sitters.has(id));
     const deskX = firstSitter !== undefined ? xOf(firstSitter) : 0;
-    const backdrop = buildBackdrop({ setting: plan.setting, cam, sitters, deskX });
+    const headBoxes: PanelBox[] = visible.map((c) => {
+      const { b } = built.get(c.id)!;
+      const a = mapAnchors(b.anchors, xOf(c.id), cam);
+      const r = a.head.r;
+      const top = Math.min(a.headTop[1], a.head.cy - r);
+      return { x: a.head.cx - r * 1.3, y: top, w: r * 2.6, h: a.head.cy + r * 1.15 - top };
+    });
+    const scenery = buildScenery({ setting: plan.setting, cam, sitters, deskX, shot: plan.shot.size, heads: headBoxes });
+    const backdrop = scenery.prims;
 
     // ---- characters, back to front: earlier mentions first, pointers last so the gesture reads
     const wk = Math.min(1.5, Math.max(1, Math.sqrt(cam.s / 1.4)));
@@ -417,7 +465,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       }
       return sc;
     });
-    return { cam, backdrop, characters, warnings };
+    return { cam, backdrop, avoid: scenery.avoid, characters, warnings };
   });
 }
 

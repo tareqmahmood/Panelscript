@@ -51,7 +51,11 @@ test('per-panel style override uses that style', () => {
   const r = renderScript(read('the-first-bike.panel'));
   // style memory sets paper #f3ead8; the strip style (clean) does not
   assert.match(r.svg, /fill="#f3ead8"/);
-  assert.ok(r.warnings.some((w) => w.includes("shading.method = 'hatch'")), 'invalid style field warns');
+  // the parser now rejects bad style values (E-STYLE-VALUE), so the example is clean; renderAst
+  // (no parser in front) still drops an invalid field with a warning and keeps the parent's value
+  assert.ok(!r.warnings.some((w) => w.includes('style')), r.warnings.join('\n'));
+  const bad = parse(read('the-first-bike.panel').replace('method halftone', 'method hatch')).ast;
+  assert.ok(renderAst(bad).warnings.some((w) => w.includes("shading.method = 'hatch'")), 'invalid style field warns');
 });
 
 test('unknown setting words warn and are skipped', () => {

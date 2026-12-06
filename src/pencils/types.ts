@@ -32,6 +32,12 @@ export type PaletteRole =
   | 'brown2'
   | 'dark'
   | 'skin'
+  | 'skin-light'
+  | 'skin-fair'
+  | 'skin-olive'
+  | 'skin-tan'
+  | 'skin-brown'
+  | 'skin-deep'
   | 'white'
   | 'mouth'
   | 'blush';
@@ -54,6 +60,10 @@ export interface Proportions {
   neck: number;
   neckW: number;
   footH: number; // ankle height above ground
+  /** 0..1: a rounder middle (plus-size builds); widens the waist and the front in profile. */
+  belly?: number;
+  /** Degrees of forward stoop in the upper back (elderly); the head stays level. */
+  stoop?: number;
 }
 
 export interface PartSpec {

@@ -209,7 +209,7 @@ test('packs: unknown names become warnings, not errors', () => {
 });
 
 test('planned vocabulary warns; script definitions resolve', () => {
-  const r = parse('character mia: short\npose loaf: base\n  root: height 0.3\npanel wide: x\n  mia (running, loaf 0.5, wistful)');
+  const r = parse('character mia: short\npose loaf: base\n  root: height 0.3\npanel wide: x\n  mia (walking, loaf 0.5, wistful)');
   assert.deepEqual(r.diagnostics.map((d) => d.code), ['W-NOT-YET-DRAWN', 'W-NOT-YET-DRAWN']);
   const b = r.ast.panels[0]!.beats[0]!;
   if (b.kind !== 'character') throw new Error('expected a character beat');
@@ -232,4 +232,36 @@ test('format keeps a "#" description word from turning into a comment', () => {
   const src = 'character kid: kid,# shaggy hair\n\npanel wide: park\n  kid (standing): "Hi."\n';
   const a = stripLocations(parse(src).ast);
   assert.deepEqual(stripLocations(parse(format(parse(src).ast)).ast), a);
+});
+
+test('new poses and emotions are built in, not planned', () => {
+  const r = parse('character mia: short\npanel wide: x\n  mia (running, scared 0.5, curious 0.5)\n  mia (sitting, typing, sad)\n  mia (crouched, thinking, embarrassed)\n  mia (leaning, hands on hips, facepalm)');
+  assert.ok(!r.diagnostics.some((d) => d.code === 'W-NOT-YET-DRAWN'), show(r.diagnostics));
+  // hands on hips and facepalm both move the primary arm
+  assert.deepEqual(r.diagnostics.map((d) => d.code), ['E-GESTURE-CONFLICT']);
+});
+
+test('a script definition with a built-in name overrides it with a warning, not an error', () => {
+  const src = 'pose facepalm: gesture\n  forelimb.primary: reach face\nemotion sad: tired 0.5, worried 0.5\ncharacter mia: short\npanel wide: x\n  mia (sitting, facepalm, sad)';
+  const r = parse(src);
+  assert.deepEqual(errors(r.diagnostics), [], show(r.diagnostics));
+  assert.deepEqual(r.diagnostics.map((d) => `${d.line}:${d.col} ${d.code}`), ['1:6 W-OVERRIDES-BUILTIN', '3:9 W-OVERRIDES-BUILTIN']);
+  const b = r.ast.panels[0]!.beats[0]!;
+  if (b.kind !== 'character') throw new Error('expected a character beat');
+  assert.deepEqual(b.items.map((i) => (i.kind === 'pose' || i.kind === 'emotion' ? i.source : i.kind)), ['builtin', 'script', 'script']);
+  // deadline.panel keeps its own facepalm and still parses cleanly
+  assert.deepEqual(errors(parse(read('deadline')).diagnostics), []);
+});
+
+test('style values are checked with the Inker rules, on the offending value, with a fix', () => {
+  const src = 'style memory extends loose:\n  line: wobble 1.6\n  shading: method hatch, spacing 5\n  color: paper #f3ead8, ink #f0f0f0\n  type: size 30\nstyle soft extends memory:\n  line: weight 1.2\n';
+  const r = parse(src);
+  const got = r.diagnostics.filter((d) => d.code === 'E-STYLE-VALUE').map((d) => `${d.line}:${d.col}-${d.endCol} ${d.fix}`);
+  assert.ok(got.includes('2:16-19 use 1.52'), got.join('\n'));
+  assert.ok(got.includes('3:19-24 one of: none, halftone'), got.join('\n'));
+  assert.ok(got.some((g) => g.startsWith('4:') && /ink darker/.test(g)), got.join('\n'));
+  assert.ok(got.includes('5:14-16 use 22'), got.join('\n'));
+  // inherited values are reported once, where they were written; a valid style is clean
+  assert.equal(got.filter((g) => g.startsWith('2:16')).length, 1);
+  assert.deepEqual(parse('style night extends hybrid:\n  line: weight 2.1, wobble 1.1\n  shading: method halftone, spacing 4\n').diagnostics, []);
 });

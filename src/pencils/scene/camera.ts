@@ -57,7 +57,7 @@ export function frame(shot: { size: ShotSize; angle?: ShotAngle }, panel: { w: n
   if (subjects.length === 0) {
     const s = (h * 0.55) / 160;
     cam = { s, tx: w / 2, ty: h * 0.86, horizonY: 0, w, h };
-  } else if (shot.size === 'wide') cam = wide(w, h, subjects);
+  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false);
   else if (shot.size === 'medium') cam = medium(w, h, subjects);
   else cam = closeUp(w, h, subjects, shot.size === 'extreme close-up', opts.lettered ?? true);
 
@@ -89,13 +89,14 @@ function union(subjects: readonly Subject[]) {
   return { x0, x1, y0, top };
 }
 
-function wide(w: number, h: number, subjects: readonly Subject[]): Camera {
+function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean): Camera {
   const u = union(subjects);
   const height = Math.max(-u.top, 60);
   const groundP = h * 0.86;
   let s = (groundP - h * HEADROOM) / height;
-  // A wide shot shows the place: at least ~380 world px across, and the whole group with margin.
-  const minWorld = Math.max(380, u.x1 - u.x0 + 140);
+  // A wide shot shows the place: at least ~380 world px across outdoors (a room reads at ~280),
+  // and the whole group with margin.
+  const minWorld = indoor ? Math.max(280, u.x1 - u.x0 + 110) : Math.max(380, u.x1 - u.x0 + 140);
   s = Math.min(s, w / minWorld);
   const cx = (u.x0 + u.x1) / 2;
   return { s, tx: w / 2 - cx * s, ty: groundP, horizonY: 0, w, h };

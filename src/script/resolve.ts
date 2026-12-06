@@ -5,6 +5,7 @@
 import type { CharacterBeat, EmotionBlock, Field, Item, Loc, PoseBlock, PoseLayer, Script, Source, Token, Words } from './ast.ts';
 import { Diags, didYouMean, suggest } from './diag.ts';
 import { NUMBER } from './lines.ts';
+import { checkStyleValues } from './style-check.ts';
 import {
   BALLOON_WORDS, BUILTIN_EMOTIONS, BUILTIN_POSES, BUILTIN_STYLES, builtinPoseInfo, CHARACTER_KEYS, EMOTION_KEYS,
   expandLimbs, FACE_CHANNELS, LOOK_DIRECTIONS, PLANNED_EMOTIONS, PLANNED_POSES, POSE_CHANNELS, POSE_LAYERS,
@@ -37,6 +38,9 @@ export function resolve(ast: Script, d: Diags): void {
 
   definitions(ast, ctx);
   styles(ast, ctx);
+  // values, checked with the Inker's own rules once names and keys are known to be good
+  if (!d.list.some((x) => x.severity === 'error' && /^E-(UNKNOWN-STYLE|STYLE-CYCLE|DUPLICATE-STYLE|MISSING-VALUE)/.test(x.code)))
+    checkStyleValues(ast.styles, d);
   for (const p of ast.poses) poseBlock(p, ctx);
   for (const e of ast.emotions) emotionBlock(e, ctx);
   for (const c of ast.characters) {
@@ -65,10 +69,15 @@ function keyLoc(f: Field): Loc {
 /** Duplicate and colliding names across definitions. */
 function definitions(ast: Script, ctx: Ctx): void {
   const { d } = ctx;
-  const dup = (kind: string, list: { id: Token }[], builtin: readonly string[] = []) => {
+  const dup = (kind: string, list: { id: Token }[], builtin: readonly string[] = [], overridable = false) => {
     const seen = new Set<string>();
     for (const { id } of list) {
-      if (builtin.includes(id.value))
+      // poses and emotions: a script definition overrides a built-in of the same name, so old
+      // scripts keep working when the built-in vocabulary grows
+      if (builtin.includes(id.value) && overridable && !seen.has(id.value))
+        d.warn('W-OVERRIDES-BUILTIN', id.loc, `'${id.value}' is also a built-in ${kind}; this script's definition overrides it`,
+          `remove this definition to use the built-in '${id.value}', or rename it, e.g. '${id.value}-2'`);
+      else if (builtin.includes(id.value))
         d.error(`E-DUPLICATE-${kind.toUpperCase()}`, id.loc, `'${id.value}' is already a built-in ${kind}`, `pick another name, e.g. '${id.value}-2'`);
       else if (seen.has(id.value))
         d.error(`E-DUPLICATE-${kind.toUpperCase()}`, id.loc, `${kind} '${id.value}' is defined twice`, `rename it or remove one of the definitions`);
@@ -76,8 +85,8 @@ function definitions(ast: Script, ctx: Ctx): void {
     }
   };
   dup('character', ast.characters);
-  dup('pose', ast.poses, BUILTIN_POSES);
-  dup('emotion', ast.emotions, BUILTIN_EMOTIONS);
+  dup('pose', ast.poses, BUILTIN_POSES, true);
+  dup('emotion', ast.emotions, BUILTIN_EMOTIONS, true);
   dup('style', ast.styles, BUILTIN_STYLES);
   dup('prop', ast.props);
   for (const c of ast.characters) {
@@ -88,8 +97,7 @@ function definitions(ast: Script, ctx: Ctx): void {
   const isView = (n: string) => VIEWS.includes(n) || n in VIEW_ALIASES;
   for (const p of ast.poses) {
     const n = p.id.value;
-    if (BUILTIN_POSES.includes(n)) continue;
-    if (ctx.emotions.has(n) || ast.emotions.some((e) => e.id.value === n) || isView(n))
+    if (!BUILTIN_POSES.includes(n) && (ctx.emotions.has(n) || ast.emotions.some((e) => e.id.value === n) || isView(n)))
       d.error('E-AMBIGUOUS-NAME', p.id.loc, `pose '${n}' has the same name as ${isView(n) ? 'a view' : 'an emotion'}, so '(${n})' would be ambiguous`,
         `rename the pose, e.g. 'pose ${n}-pose: ...'`);
     const layer = POSE_LAYERS.find((l) => l === p.layer?.value);
@@ -97,7 +105,10 @@ function definitions(ast: Script, ctx: Ctx): void {
   }
   for (const e of ast.emotions) {
     const n = e.id.value;
-    if (BUILTIN_EMOTIONS.includes(n)) continue;
+    if (BUILTIN_EMOTIONS.includes(n)) {
+      ctx.emotions.set(n, 'script'); // overrides the built-in (warned above)
+      continue;
+    }
     if ((ctx.poses.has(n) && ctx.poses.get(n)!.source !== 'script') || isView(n))
       d.error('E-AMBIGUOUS-NAME', e.id.loc, `emotion '${n}' has the same name as ${isView(n) ? 'a view' : 'a pose'}, so '(${n})' would be ambiguous`,
         `rename the emotion, e.g. 'emotion ${n}-face:'`);

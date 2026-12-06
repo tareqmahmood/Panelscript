@@ -4,7 +4,9 @@
  * Pencils parts, builds and colours. Words not understood yet come back as warnings, never errors.
  */
 import { CAST } from './cast.ts';
-import type { CharacterSpec, PartSpec, Proportions } from './types.ts';
+import type { BuildPreset, CharacterSpec, PartSpec, Proportions } from './types.ts';
+import { BUILDS, KID, shapedBuild } from './rig.ts';
+import type { BodyShape } from './rig.ts';
 
 /** A human spec, or a placeholder for a rig Pencils can't draw yet (cat, robot, ...). */
 export type ShorthandResult =
@@ -14,24 +16,54 @@ export type ShorthandResult =
 /** One comma item of the shorthand, split into words: `round glasses` -> ['round', 'glasses']. */
 export type ShorthandItem = readonly string[];
 
-const KID: Partial<Proportions> & { base: 'short' } = {
-  base: 'short', headR: 23, headAspect: 0.98, torso: 29, shoulder: 10, hip: 8, upper: 15, fore: 14, thigh: 18, shin: 17,
-  limbW: 7.5, legW: 8.5, neck: 3, neckW: 7,
-};
-
 /** Colour words a `palette` item may name (pencils palette roles that suit clothing). */
 const CLOTHING_ROLES = ['teal', 'mustard', 'navy', 'denim', 'red', 'brown', 'brown2', 'dark', 'white'];
 const NON_HUMAN = ['cat', 'dog', 'robot', 'bird', 'ghost', 'quadruped', 'floater'];
 
 const HAIR_COLORS: Record<string, string> = {
   brown: 'brown', brunette: 'brown', dark: 'brown2', black: 'dark', blonde: 'mustard', blond: 'mustard',
-  ginger: 'red', red: 'red', grey: 'white', gray: 'white', white: 'white',
+  ginger: 'red', red: 'red', grey: 'white', gray: 'white', white: 'white', silver: 'white',
+};
+
+/** Skin tone words -> palette roles (light to deep). */
+export const SKIN_TONES: Readonly<Record<string, string>> = {
+  light: 'skin-light', pale: 'skin-light', fair: 'skin-fair', olive: 'skin-olive', tan: 'skin-tan', medium: 'skin-tan',
+  brown: 'skin-brown', deep: 'skin-deep', dark: 'skin-deep',
+};
+
+/** Hair-type words -> part kinds, most specific first. */
+const HAIR_TYPES: [test: (has: (w: string) => boolean) => boolean, kind: string | null][] = [
+  [(h) => h('afro'), 'hair.afro'],
+  [(h) => h('puffs') || (h('coily') && h('puff')) || h('bunches'), 'hair.puffs'],
+  [(h) => h('puff'), 'hair.puff'],
+  [(h) => h('braids') || h('braided'), 'hair.braids'],
+  [(h) => h('locs') || h('dreadlocks') || h('dreads'), 'hair.locs'],
+  [(h) => h('fade'), 'hair.fade'],
+  [(h) => h('buzz') || h('buzzcut') || h('crew'), 'hair.buzz'],
+  [(h) => h('pixie'), 'hair.pixie'],
+  [(h) => h('bob') && (h('curly') || h('coily')), 'hair.curlybob'],
+  [(h) => h('bob'), 'hair.bob'],
+  [(h) => h('ponytail') || h('pony'), 'hair.ponytail'],
+  [(h) => h('bun'), 'hair.bun'],
+  [(h) => h('balding') || h('receding'), 'hair.balding'],
+  [(h) => h('bald'), null],
+  [(h) => h('long') && (h('wavy') || h('curly')), 'hair.wavy'],
+  [(h) => h('long'), 'hair.long'],
+  [(h) => h('shaggy') || h('scruffy') || h('messy') || h('curly') || h('hair'), 'hair.shaggy'],
+];
+const HEIGHTS: Record<string, BuildPreset> = { short: 'short', tall: 'tall', average: 'average', medium: 'average' };
+const SHAPES: Record<string, BodyShape> = {
+  slim: 'slim', slender: 'slim', thin: 'slim', skinny: 'slim', broad: 'broad', stocky: 'broad', burly: 'broad', muscular: 'broad',
+  'plus-size': 'plus', plus: 'plus', round: 'plus', heavy: 'plus', chubby: 'plus', curvy: 'plus',
+  elderly: 'elderly', old: 'elderly', older: 'elderly', senior: 'elderly', aged: 'elderly',
 };
 
 const FILLER = new Set(['a', 'an', 'the', 'with', 'and', 'wears', 'wearing', 'in']);
 
-function addPart(parts: PartSpec[], kind: string): void {
-  if (!parts.some((p) => p.kind === kind)) parts.push({ kind });
+function addPart(parts: PartSpec[], kind: string, params?: Record<string, string>): void {
+  const at = parts.findIndex((p) => p.kind === kind);
+  if (at < 0) parts.push(params ? { kind, params } : { kind });
+  else if (params) parts[at] = { ...parts[at]!, params: { ...parts[at]!.params, ...params } };
 }
 
 /**
@@ -59,29 +91,54 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
     : { id, build: 'average', colors: { skin: 'skin', hair: 'brown', top: 'teal', bottom: 'navy', shoes: 'dark' }, parts: [] };
   const parts = spec.parts!;
   let topSet = false;
+  let hairColorSet = false;
+  let height: BuildPreset | 'kid' | undefined;
+  const shapes: BodyShape[] = [];
+  const colorWord = (words: readonly string[]) => [...words].reverse().find((w) => CLOTHING_ROLES.includes(w));
+  const garment = (kind: string, words: readonly string[], role?: 'top' | 'bottom') => {
+    const col = colorWord(words);
+    if (role && col) {
+      spec.colors[role] = col;
+      if (role === 'top') topSet = true;
+      addPart(parts, kind);
+    } else addPart(parts, kind, col ? { color: col } : undefined);
+  };
 
   for (const words of flat) {
     const item = words.join(' ');
     const has = (w: string) => words.includes(w);
     if (words.length === 0) continue;
     if (words[0] === 'palette' || words[0] === 'colour' || words[0] === 'color') {
-      const role = [...words.slice(1)].reverse().find((w) => CLOTHING_ROLES.includes(w));
+      const role = colorWord(words.slice(1));
       if (role) {
         spec.colors.top = role;
         topSet = true;
       } else warnings.push(`character '${id}': palette '${words.slice(1).join(' ')}' is not a known colour (try ${CLOTHING_ROLES.join(', ')})`);
       continue;
     }
-    if (words.length === 1 && ['short', 'tall', 'average', 'medium'].includes(item)) {
-      spec.build = item === 'medium' ? 'average' : (item as 'short' | 'tall' | 'average');
+    // build: a height and any body shapes, in one item or several ("tall, broad", "short plus-size")
+    const buildWords = words.filter((w) => HEIGHTS[w] || SHAPES[w] || ['kid', 'child', 'little', 'small', 'young', 'size'].includes(w));
+    if (buildWords.length === words.length || (words.length === 2 && item === 'plus size')) {
+      for (const w of words) {
+        if (HEIGHTS[w]) height = HEIGHTS[w];
+        else if (SHAPES[w]) shapes.push(SHAPES[w]);
+        else if (w === 'plus' || w === 'size') shapes.push('plus');
+        else height = 'kid';
+      }
       continue;
     }
-    if (['kid', 'child', 'little', 'small', 'young'].includes(item)) {
-      spec.build = { ...KID };
+    if (has('skin') || has('skinned') || has('complexion')) {
+      const tone = words.find((w) => SKIN_TONES[w]);
+      if (tone) spec.colors.skin = SKIN_TONES[tone];
+      else warnings.push(`character '${id}': skin '${item}' is not a known tone (try ${Object.keys(SKIN_TONES).join(', ')})`);
       continue;
     }
     if (has('beard') || has('bearded') || has('stubble')) {
       addPart(parts, 'beard.scruffy');
+      continue;
+    }
+    if (has('moustache') || has('mustache')) {
+      addPart(parts, 'moustache');
       continue;
     }
     if (has('glasses') || has('specs') || has('spectacles')) {
@@ -89,27 +146,84 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
       continue;
     }
     if (has('hoodie') || has('hood') || has('hooded')) {
-      addPart(parts, 'hood');
+      garment('hood', words, 'top');
       continue;
     }
-    if (has('bun')) {
-      setHair(parts, 'hair.bun');
-      hairColor(words, spec);
+    if (has('hijab') || has('headscarf')) {
+      garment('hijab', words);
       continue;
     }
-    if (has('hair') || has('shaggy') || has('scruffy') || has('messy')) {
-      if (has('bald')) setHair(parts, null);
-      else setHair(parts, 'hair.shaggy');
-      hairColor(words, spec);
+    if (has('headwrap') || (has('head') && has('wrap')) || has('gele')) {
+      garment('headwrap', words);
       continue;
     }
-    if (has('bald')) {
-      setHair(parts, null);
+    if (has('turban')) {
+      garment('turban', words);
+      continue;
+    }
+    if (has('beanie')) {
+      garment('beanie', words);
+      continue;
+    }
+    if (has('cap')) {
+      garment('flat cap', words);
+      continue;
+    }
+    if (has('headphones')) {
+      garment('headphones', words);
+      continue;
+    }
+    if (has('tie') || has('necktie')) {
+      garment('tie', words);
+      continue;
+    }
+    if (has('blazer') || has('jacket') || has('suit')) {
+      garment('blazer', words, 'top');
+      continue;
+    }
+    if (has('cardigan')) {
+      garment('cardigan', words, 'top');
+      continue;
+    }
+    if (has('t-shirt') || has('tshirt') || has('tee')) {
+      garment('tshirt', words, 'top');
+      continue;
+    }
+    if (has('dress')) {
+      garment('dress', words, 'top');
+      continue;
+    }
+    if (has('skirt')) {
+      garment('skirt', words, 'bottom');
+      continue;
+    }
+    if (has('jeans') || has('trousers') || has('pants') || has('slacks')) {
+      spec.colors.bottom = colorWord(words) ?? (has('jeans') ? 'denim' : spec.colors.bottom ?? 'navy');
+      continue;
+    }
+    const hairType = HAIR_TYPES.find(([t]) => t(has));
+    if (hairType) {
+      const [, kind] = hairType;
+      // a colour-only item ("grey hair") recolours the hair a character already has
+      const colourOnly = kind === 'hair.shaggy' && !has('shaggy') && !has('scruffy') && !has('messy') && !has('curly') && parts.some((p) => p.kind.startsWith('hair.'));
+      if (!colourOnly) setHair(parts, kind);
+      if (hairColor(words, spec)) hairColorSet = true;
       continue;
     }
     const rest = words.filter((w) => !FILLER.has(w));
     if (rest.length) warnings.push(`character '${id}': '${item}' isn't drawn yet; skipped`);
   }
+  if (height !== undefined || shapes.length) {
+    const prev = spec.build;
+    const prevBase: BuildPreset = typeof prev === 'string' ? prev : prev?.base ?? 'average';
+    const kid = height === 'kid' || (height === undefined && typeof prev === 'object' && prev.base === 'short' && prev.torso === KID.torso);
+    const base: BuildPreset = kid ? 'short' : height === undefined || height === 'kid' ? prevBase : height;
+    const start: Proportions = kid ? { ...BUILDS.short, ...KID } : BUILDS[base];
+    const over = shapedBuild(start, shapes);
+    spec.build = kid || shapes.length ? { ...(kid ? KID : {}), ...over, base } : base;
+  }
+  // older characters go grey unless the script gives a hair colour
+  if (shapes.includes('elderly') && !hairColorSet) spec.colors.hair = 'white';
   // Clothes read better when top and bottom differ.
   if (topSet && spec.colors.top === spec.colors.bottom) spec.colors.bottom = spec.colors.top === 'navy' ? 'brown2' : 'navy';
   return { kind: 'human', spec, warnings };
@@ -120,6 +234,12 @@ function setHair(parts: PartSpec[], kind: string | null): void {
   if (kind) parts.unshift({ kind });
 }
 
-function hairColor(words: readonly string[], spec: CharacterSpec): void {
-  for (const w of words) if (HAIR_COLORS[w]) spec.colors.hair = HAIR_COLORS[w];
+function hairColor(words: readonly string[], spec: CharacterSpec): boolean {
+  let set = false;
+  for (const w of words)
+    if (HAIR_COLORS[w]) {
+      spec.colors.hair = HAIR_COLORS[w];
+      set = true;
+    }
+  return set;
 }

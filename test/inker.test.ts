@@ -176,3 +176,14 @@ test('importer output inks deterministically in every style', () => {
     assert.equal(a, ink(mug, resolveStyle(name), createInkContext('m')));
   }
 });
+
+test('every built-in style has the six skin tones, light to deep', async () => {
+  const { resolveStyle, builtinStyles } = await import('../src/inker/index.ts');
+  const { luminance } = await import('../src/inker/color.ts');
+  const tones = ['skin-light', 'skin-fair', 'skin-olive', 'skin-tan', 'skin-brown', 'skin-deep'] as const;
+  for (const name of Object.keys(builtinStyles)) {
+    const pal = resolveStyle(name).color.palette;
+    const lum = tones.map((t) => luminance(pal[t]));
+    for (let i = 1; i < lum.length; i++) assert.ok(lum[i]! < lum[i - 1]!, `${name}: ${tones[i]} darker than ${tones[i - 1]}`);
+  }
+});

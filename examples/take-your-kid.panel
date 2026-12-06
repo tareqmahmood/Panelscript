@@ -1,0 +1,16 @@
+title: Who's Working
+
+character zuri: kid, skin deep, braids, palette mustard
+character amara: tall, skin deep, afro, palette red
+
+panel wide: kitchen, evening
+  zuri (standing, neutral): "What do you do at work?"
+  amara (sitting, smug): "I tell the AI to write code."
+
+panel medium: kitchen, evening
+  zuri (standing, surprised): "And what does the AI do?"
+  amara (sitting, shrugging, amused): "Asks me if it's right."
+
+panel medium: kitchen, evening
+  zuri (standing, arms crossed, smug): "So who's doing the work?"
+  amara (sitting, horrified 0.6, worried 0.4)

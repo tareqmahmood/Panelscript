@@ -307,6 +307,17 @@ emotion sheepish:
 
 `mix` makes emotions compositional. Explicit fields override the mix result.
 
+**Built in now (milestone 4).** Poses: base `standing`, `sitting`, `running`; modifier
+`slumped`, `crouched`, `leaning`; gesture `pointing`, `waving`, `arms raised`, `arms crossed`,
+`shrugging`, `facepalm`, `thinking`, `hands on hips`, `typing` (a gesture that sits when no base
+is given). Hand placements use `reach` (two-bone IK to face, chin, hip, desk height, or the other
+elbow). Emotions: neutral, tired, smug, amused, joyful, horrified, worried, annoyed, surprised,
+scared, sad, embarrassed, curious; `sweat` is a face value. Still planned (parse with a warning):
+walking, lying, hovering, kneeling; wistful, angry, confused. A script `pose` or `emotion` with a
+built-in's name overrides the built-in with a warning (`W-OVERRIDES-BUILTIN`), so scripts keep
+working as the vocabulary grows. Characters, skin tones, hair, coverings, clothes and builds:
+see [docs/cast.md](../cast.md).
+
 ## 5. Views and turning
 
 **Decision: continuous yaw in the engine, snapped named views in the script.**

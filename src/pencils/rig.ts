@@ -8,6 +8,12 @@ export const BUILDS: Readonly<Record<BuildPreset, Proportions>> = {
   tall: { headR: 24, headAspect: 1.1, torso: 52, shoulder: 16, hip: 11, upper: 27, fore: 25, thigh: 33, shin: 32, limbW: 10, legW: 12, neck: 6, neckW: 10, footH: 4 },
 };
 
+/** Kid proportions (a short build, smaller everywhere but the head). */
+export const KID: Partial<Proportions> & { base: 'short' } = {
+  base: 'short', headR: 23, headAspect: 0.98, torso: 29, shoulder: 10, hip: 8, upper: 15, fore: 14, thigh: 18, shin: 17,
+  limbW: 7.5, legW: 8.5, neck: 3, neckW: 7,
+};
+
 export function proportionsOf(spec: CharacterSpec): Proportions {
   const b = spec.build ?? 'average';
   let base: Proportions;
@@ -88,3 +94,29 @@ export const restOf = (rig: Rig, joint: string) => {
   if (!j) throw new Error(`rig ${rig.id} has no joint ${joint}`);
   return j.rest;
 };
+
+/**
+ * Body shapes layered on a height preset (`tall, broad`, `short, plus-size`). Factors scale the
+ * preset; the face and head stay the same for everyone.
+ */
+export type BodyShape = 'slim' | 'broad' | 'plus' | 'elderly';
+const SHAPE_FACTORS: Readonly<Record<BodyShape, Partial<Record<keyof Proportions, number>>>> = {
+  slim: { shoulder: 0.86, hip: 0.9, limbW: 0.8, legW: 0.8, neckW: 0.88 },
+  broad: { shoulder: 1.28, hip: 1.06, limbW: 1.22, legW: 1.12, neckW: 1.3, torso: 1.03 },
+  plus: { shoulder: 1.14, hip: 1.45, limbW: 1.28, legW: 1.32, neckW: 1.2, torso: 1.02 },
+  elderly: { torso: 0.96, shin: 0.97 },
+};
+export const BODY_SHAPES = Object.keys(SHAPE_FACTORS) as BodyShape[];
+
+export function shapedBuild(base: Proportions, shapes: readonly BodyShape[]): Partial<Proportions> {
+  const out: Partial<Proportions> = {};
+  for (const sh of shapes) {
+    for (const [k, f] of Object.entries(SHAPE_FACTORS[sh]) as [keyof Proportions, number][]) {
+      const cur = (out[k] ?? base[k]) as number;
+      (out as Record<string, number>)[k] = Math.round(cur * f * 100) / 100;
+    }
+    if (sh === 'plus') out.belly = 1;
+    if (sh === 'elderly') out.stoop = 14;
+  }
+  return out;
+}

@@ -1,0 +1,16 @@
+title: Absolutely Right
+
+character amara: tall, skin deep, afro, palette red
+character rex: tall, scruffy beard, hoodie, palette mustard
+
+panel wide: office
+  amara (standing, pointing at rex, annoyed): "Your fix broke the build."
+  rex (sitting, joyful): "You're absolutely right! Great catch!"
+
+panel wide: office
+  amara (standing, arms crossed, worried 0.5, annoyed 0.5): "Wait. It was my commit."
+  rex (sitting, arms raised, joyful): "You're absolutely right! Great catch!"
+
+panel close-up: amara (annoyed 0.6, worried 0.4): "Rex... are you a chatbot?"
+
+panel close-up: rex (joyful): "You're absolutely right!"

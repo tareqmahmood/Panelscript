@@ -10,11 +10,13 @@
  * across panels.
  */
 import type { Pt } from '../../core/geom.ts';
-import { ellipsePts, rectPts, tube } from '../../core/geom.ts';
-import { prim } from '../../core/prim.ts';
-import type { Prim, PrimKind } from '../../core/prim.ts';
+import { ellipsePts, rectPts } from '../../core/geom.ts';
+import type { Prim } from '../../core/prim.ts';
 import { mulberry32, seedOf } from '../../core/prng.ts';
-import type { Camera } from './camera.ts';
+import type { Camera, ShotSize } from './camera.ts';
+import { avoidWorld, camX, E, emit, FAR, MID, NEAR, P, R, SKIES, T } from './draw.ts';
+import type { Ctx, PanelBox } from './draw.ts';
+import { buildInterior } from './interior.ts';
 import type { SeatRule, Setting } from './settings.ts';
 
 export interface Sitter {
@@ -32,40 +34,17 @@ export interface BackdropInput {
   sitters: readonly Sitter[];
   /** World x of the desk (office), usually under the first sitter. */
   deskX?: number;
+  /** Shot size (default wide): medium and closer shots cheat set pieces into frame. */
+  shot?: ShotSize;
+  /** Panel boxes of the heads: busy pieces keep out from behind them. */
+  heads?: readonly PanelBox[];
 }
 
-const FAR = 0.55;
-const MID = 0.7;
-const NEAR = 0.8;
-
-interface Ctx {
-  cam: Camera;
-  out: Prim[];
-  key: string;
+export interface Scenery {
+  prims: Prim[];
+  /** Panel boxes balloons should keep clear of (lamp heads, clocks, pendant lamps). */
+  avoid: PanelBox[];
 }
-
-function emit(c: Ctx, kind: PrimKind, pts: Pt[], role: string | undefined, part: string, o: Partial<Prim> = {}): void {
-  if (pts.length < 2) return;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [x, y] of pts) {
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  }
-  const { w, h } = c.cam;
-  if (x1 < -40 || x0 > w + 40 || y1 < -40 || y0 > h + 40) return; // off-panel: skip
-  c.out.push(prim(kind, pts, { role, id: `scene.${part}`, seed: seedOf('scene', c.key, part), ...o }));
-}
-
-const P = (c: Ctx, x: number, y: number): Pt => [x * c.cam.s + c.cam.tx, y * c.cam.s + c.cam.ty];
-const R = (c: Ctx, x0: number, y0: number, x1: number, y1: number): Pt[] =>
-  rectPts(x0, y0, x1 - x0, y1 - y0).map(([x, y]) => P(c, x, y));
-const T = (c: Ctx, pts: readonly Pt[], w: number): Pt[] => tube(pts.map(([x, y]) => P(c, x, y)), w * c.cam.s);
-const E = (c: Ctx, cx: number, cy: number, rx: number, ry: number, n = 28): Pt[] => ellipsePts(cx, cy, rx, ry, n).map(([x, y]) => P(c, x, y));
-
-/** World x at the panel centre. */
-const camX = (cam: Camera): number => (cam.w / 2 - cam.tx) / cam.s;
 
 // ---------------------------------------------------------------- far (parallax) layer
 
@@ -80,15 +59,6 @@ function farMap(cam: Camera): { fs: number; X: (fx: number) => number; Y: (fy: n
     fx: (x) => (x - cam.w / 2) / fs + cx,
   };
 }
-
-const SKIES: Record<Setting['time'], [string, number][]> = {
-  // [role, top of band as a fraction of the distance from panel top to horizon]
-  dusk: [['sky3', 0], ['sky2', 0.42], ['sky1', 0.7]],
-  dawn: [['sky3', 0], ['sky1', 0.45], ['sun', 0.82]],
-  morning: [['denim', 0], ['lamp', 0.72]],
-  day: [['denim', 0], ['white', 0.62]],
-  night: [['navy', 0], ['sky3', 0.68]],
-};
 
 function sky(c: Ctx, time: Setting['time'], top = -20, bottom = c.cam.h + 20, x0 = -20, x1 = c.cam.w + 20, part = 'sky'): void {
   const bands = SKIES[time];
@@ -200,6 +170,7 @@ function lamp(c: Ctx, x: number): void {
   emit(c, 'shape', T(c, [[x, 3], [x, -154]], 5.4), 'metal', 'lamp.post', { weight: MID });
   emit(c, 'shape', [P(c, x - 10.8, -152.3), P(c, x + 10.8, -152.3), P(c, x + 6.2, -169), P(c, x - 6.2, -169)], 'lamp', 'lamp.head', { smooth: false, weight: MID });
   emit(c, 'shape', [P(c, x - 9.2, -169), P(c, x + 9.2, -169), P(c, x, -176.9)], 'metal', 'lamp.cap', { smooth: false, weight: MID });
+  avoidWorld(c, x - 13, -180, x + 13, -148);
 }
 
 function tree(c: Ctx, x: number, season: Setting['season'], i: number): void {
@@ -223,51 +194,12 @@ function bench(c: Ctx, x: number, seat: number): void {
   emit(c, 'shape', R(c, x - 101.5, y - 1.5, x + 101.5, y + 6.2), 'wood', 'bench.seat', { smooth: false, weight: NEAR, shade: true });
 }
 
-const WALL_ROLE: Record<string, string> = { office: 'denim', kitchen: 'lamp', room: 'sky2', garage: 'sun' };
-
-function wall(c: Ctx, s: Setting): void {
-  const fy = c.cam.horizonY;
-  const role = s.place === 'office' && s.time === 'night' ? 'sky3' : WALL_ROLE[s.place] ?? 'sky1';
-  emit(c, 'fill', rectPts(-30, -30, c.cam.w + 60, fy + 30), role, 'wall', { smooth: false, shade: true });
-}
-
-function floor(c: Ctx, s: Setting): void {
-  const fy = c.cam.horizonY;
-  const role = s.place === 'garage' ? 'white' : 'wood';
-  const pts = rectPts(-30, fy, c.cam.w + 60, c.cam.h + 40 - fy);
-  if (s.place === 'garage') emit(c, 'shape', pts, role, 'floor', { smooth: false, weight: MID, shade: true, shadeDir: 'top' });
-  else {
-    emit(c, 'fill', pts, role, 'floor', { smooth: false, shade: true });
-    emit(c, 'line', [[-30, fy], [c.cam.w + 30, fy]], undefined, 'floor.edge', { closed: false, smooth: false, weight: MID });
-  }
-  // skirting board
-  emit(c, 'line', [[-30, fy - 5 * c.cam.s], [c.cam.w + 30, fy - 5 * c.cam.s]], undefined, 'skirting', { closed: false, smooth: false, weight: FAR });
-}
-
-function windowPiece(c: Ctx, s: Setting, x: number, w = 96, y0 = -178, y1 = -98): void {
-  emit(c, 'shape', R(c, x - w / 2 - 6, y0 - 6, x + w / 2 + 6, y1 + 6), 'white', 'window.frame', { smooth: false, weight: MID });
-  // the pane shows the sky for the time of day (its own small sky, in panel space)
-  const [px0, py0] = P(c, x - w / 2, y0);
-  const [px1, py1] = P(c, x + w / 2, y1);
-  const bands = SKIES[s.time];
-  for (let i = 0; i < bands.length; i++) {
-    const [role, f] = bands[i]!;
-    if (role === 'white') continue;
-    const a = py0 + (py1 - py0) * f;
-    const b = i + 1 < bands.length ? py0 + (py1 - py0) * bands[i + 1]![1] : py1;
-    emit(c, 'fill', rectPts(px0, a, px1 - px0, b - a), role, `window.sky.${i}`, { smooth: false, shade: true });
-  }
-  if (s.time === 'night') {
-    const r = Math.min(px1 - px0, py1 - py0) * 0.13;
-    emit(c, 'shape', ellipsePts(px0 + (px1 - px0) * 0.7, py0 + (py1 - py0) * 0.3, r, r, 20), 'lamp', 'window.moon', { weight: FAR });
-  }
-  emit(c, 'line', [P(c, x, y0), P(c, x, y1)], undefined, 'window.mullion', { closed: false, smooth: false, weight: MID });
-  emit(c, 'line', [P(c, x - w / 2, (y0 + y1) / 2), P(c, x + w / 2, (y0 + y1) / 2)], undefined, 'window.transom', { closed: false, smooth: false, weight: MID });
-  emit(c, 'line', [P(c, x - w / 2, y0), P(c, x + w / 2, y0), P(c, x + w / 2, y1), P(c, x - w / 2, y1)], undefined, 'window.pane', { smooth: false, weight: FAR });
-  emit(c, 'shape', R(c, x - w / 2 - 12, y1 + 6, x + w / 2 + 12, y1 + 12), 'white', 'window.sill', { smooth: false, weight: MID });
-}
-
 function desk(c: Ctx, x: number, night: boolean): void {
+  if (night) {
+    // the screen's glow on the wall behind it
+    emit(c, 'fill', E(c, x - 8, -92, 86, 58, 36), 'denim', 'desk.glow.1');
+    emit(c, 'fill', E(c, x - 8, -92, 60, 40, 36), 'lamp', 'desk.glow.0', { shade: true, opacity: 0.8 });
+  }
   emit(c, 'shape', R(c, x + 24, -50, x + 72, 0), 'wood', 'desk.drawers', { smooth: false, weight: NEAR, shade: true });
   for (const [i, y] of [-34, -18].entries()) emit(c, 'line', [P(c, x + 24, y), P(c, x + 72, y)], undefined, `desk.drawer.${i}`, { closed: false, smooth: false, weight: FAR });
   emit(c, 'shape', R(c, x - 76, -50, x - 68, 0), 'wood', 'desk.leg', { smooth: false, weight: NEAR });
@@ -276,57 +208,6 @@ function desk(c: Ctx, x: number, night: boolean): void {
   emit(c, 'shape', R(c, x - 44, -112, x + 28, -68), 'dark', 'desk.monitor', { smooth: false, weight: NEAR });
   emit(c, 'shape', R(c, x - 40, -108, x + 24, -72), night ? 'lamp' : 'denim', 'desk.screen', { smooth: false, weight: FAR, shade: !night });
   emit(c, 'shape', R(c, x + 44, -70, x + 56, -57), 'white', 'desk.mug', { smooth: false, weight: FAR });
-}
-
-function fridge(c: Ctx, x: number): void {
-  emit(c, 'shape', R(c, x - 36, -182, x + 36, 0), 'white', 'fridge', { smooth: false, weight: NEAR, shade: true });
-  emit(c, 'line', [P(c, x - 36, -128), P(c, x + 36, -128)], undefined, 'fridge.split', { closed: false, smooth: false, weight: MID });
-  emit(c, 'shape', T(c, [[x + 26, -160], [x + 26, -140]], 3.5), 'metal', 'fridge.handle.0', { weight: MID });
-  emit(c, 'shape', T(c, [[x + 26, -116], [x + 26, -84]], 3.5), 'metal', 'fridge.handle.1', { weight: MID });
-  emit(c, 'shape', R(c, x - 22, -168, x - 4, -152), 'red', 'fridge.note', { smooth: false, weight: FAR });
-}
-
-function counter(c: Ctx, x0: number, x1: number): void {
-  emit(c, 'shape', R(c, x0, -58, x1, 0), 'wood', 'counter', { smooth: false, weight: NEAR, shade: true });
-  for (let x = x0 + 58, i = 0; x < x1 - 10; x += 58, i++) emit(c, 'line', [P(c, x, -52), P(c, x, -6)], undefined, `counter.door.${i}`, { closed: false, smooth: false, weight: FAR });
-  emit(c, 'shape', R(c, x0 - 6, -64, x1 + 6, -57), 'white', 'counter.top', { smooth: false, weight: NEAR });
-  emit(c, 'shape', [P(c, x0 + 30, -64), P(c, x0 + 62, -64), P(c, x0 + 58, -84), P(c, x0 + 34, -84)], 'red', 'counter.pot', { weight: MID, shade: true });
-}
-
-function shelf(c: Ctx, x: number): void {
-  for (const [i, y] of [-128, -78].entries()) {
-    emit(c, 'shape', R(c, x - 56, y, x + 56, y + 5), 'wood', `shelf.${i}`, { smooth: false, weight: MID });
-    emit(c, 'line', [P(c, x - 44, y + 5), P(c, x - 44, y + 18), P(c, x - 32, y + 5)], undefined, `shelf.${i}.bracket.0`, { closed: false, smooth: false, weight: FAR });
-    emit(c, 'line', [P(c, x + 44, y + 5), P(c, x + 44, y + 18), P(c, x + 32, y + 5)], undefined, `shelf.${i}.bracket.1`, { closed: false, smooth: false, weight: FAR });
-  }
-  emit(c, 'shape', R(c, x - 50, -158, x - 12, -128), 'wood', 'shelf.box.0', { smooth: false, weight: FAR, shade: true });
-  emit(c, 'shape', R(c, x - 6, -148, x + 14, -128), 'red', 'shelf.can', { smooth: false, weight: FAR });
-  emit(c, 'shape', R(c, x + 20, -152, x + 50, -128), 'teal', 'shelf.box.1', { smooth: false, weight: FAR });
-  emit(c, 'shape', R(c, x - 46, -104, x + 2, -78), 'wood', 'shelf.box.2', { smooth: false, weight: FAR, shade: true });
-}
-
-function bike(c: Ctx, x: number, y: number): void {
-  const r = 21;
-  const a: Pt = [x - 34, y];
-  const b: Pt = [x + 34, y];
-  emit(c, 'line', E(c, a[0], a[1], r, r), undefined, 'bike.wheel.0', { weight: MID });
-  emit(c, 'line', E(c, b[0], b[1], r, r), undefined, 'bike.wheel.1', { weight: MID });
-  const seat: Pt = [x - 10, y - 30];
-  const bar: Pt = [x + 24, y - 34];
-  const crank: Pt = [x - 4, y + 2];
-  emit(c, 'line', [P(c, ...a), P(c, ...crank), P(c, ...seat), P(c, ...a)], undefined, 'bike.rear', { smooth: false, weight: MID });
-  emit(c, 'line', [P(c, ...seat), P(c, x + 20, y - 26), P(c, ...crank)], undefined, 'bike.front', { smooth: false, weight: MID });
-  emit(c, 'line', [P(c, x + 20, y - 26), P(c, ...b)], undefined, 'bike.fork', { closed: false, smooth: false, weight: MID });
-  emit(c, 'line', [P(c, x + 20, y - 26), P(c, ...bar), P(c, x + 32, y - 36)], undefined, 'bike.bars', { closed: false, smooth: false, weight: MID });
-  emit(c, 'shape', [P(c, x - 20, y - 33), P(c, x - 2, y - 33), P(c, x - 6, y - 29), P(c, x - 18, y - 29)], 'dark', 'bike.saddle', { weight: FAR });
-  // hooks on the wall
-  emit(c, 'line', [P(c, a[0], a[1] - r - 6), P(c, a[0], a[1] - r)], undefined, 'bike.hook.0', { closed: false, smooth: false, weight: FAR });
-  emit(c, 'line', [P(c, b[0], b[1] - r - 6), P(c, b[0], b[1] - r)], undefined, 'bike.hook.1', { closed: false, smooth: false, weight: FAR });
-}
-
-function garageDoor(c: Ctx, x: number): void {
-  emit(c, 'shape', R(c, x - 90, -196, x + 90, 0), 'white', 'garage-door', { smooth: false, weight: MID, shade: true, shadeDir: 'top' });
-  for (let y = -170, i = 0; y < 0; y += 26, i++) emit(c, 'line', [P(c, x - 90, y), P(c, x + 90, y)], undefined, `garage-door.rib.${i}`, { closed: false, smooth: false, weight: FAR });
 }
 
 function seatPiece(c: Ctx, st: Sitter): void {
@@ -340,6 +221,13 @@ function seatPiece(c: Ctx, st: Sitter): void {
     emit(c, 'shape', T(c, [[x - 22, -4], [x + 22, -4]], 4), 'metal', `${tag}.base`, { weight: NEAR });
     for (const s of [-1, 1]) emit(c, 'shape', E(c, x + s * 22, -2.5, 3, 3, 10), 'dark', `${tag}.wheel.${s}`, { weight: FAR });
     emit(c, 'shape', R(c, x - 24, y - 2, x + 24, y + 6), 'dark', `${tag}.seat`, { smooth: false, weight: NEAR });
+  } else if (seat.kind === 'side-chair') {
+    // a plain wooden chair: back behind the sitter, four legs
+    const bx = x - (facing || 1) * 20;
+    emit(c, 'shape', R(c, bx - 4, y - 58, bx + 4, 0), 'wood', `${tag}.back`, { smooth: false, weight: NEAR });
+    emit(c, 'shape', R(c, Math.min(bx, x) - 4, y - 54, Math.max(bx, x) + 4, y - 46), 'wood', `${tag}.rail`, { smooth: false, weight: NEAR });
+    emit(c, 'shape', R(c, x + (facing || 1) * 18 - 3, y + 4, x + (facing || 1) * 18 + 3, 0), 'wood', `${tag}.leg`, { smooth: false, weight: NEAR });
+    emit(c, 'shape', R(c, x - 24, y - 1, x + 24, y + 6), 'wood', `${tag}.seat`, { smooth: false, weight: NEAR, shade: true });
   } else if (seat.kind === 'stool') {
     for (const s of [-1, 1]) emit(c, 'shape', T(c, [[x + s * 12, y + 4], [x + s * 18, 0]], 4), 'wood', `${tag}.leg.${s}`, { weight: NEAR });
     emit(c, 'shape', R(c, x - 20, y - 1, x + 20, y + 6), 'wood', `${tag}.seat`, { smooth: false, weight: NEAR, shade: true });
@@ -351,25 +239,40 @@ function seatPiece(c: Ctx, st: Sitter): void {
 
 /** All backdrop prims for one panel, back to front, in panel coordinates. */
 export function buildBackdrop(input: BackdropInput): Prim[] {
+  return buildScenery(input).prims;
+}
+
+const CLOSE_SET_SCALE: Record<ShotSize, number> = { wide: 1, medium: 1, 'close-up': 0.6, 'extreme close-up': 0.5 };
+
+/**
+ * The camera interior sets are drawn through. Close-ups see the back wall as if it were further
+ * away (scaled down about the heads), so a recognisable slice of the room shows behind the face.
+ */
+export function setCamera(cam: Camera, shot: ShotSize, heads: readonly PanelBox[]): Camera {
+  const k = CLOSE_SET_SCALE[shot];
+  if (k === 1) return cam;
+  let px = cam.w / 2, py = cam.h * 0.45;
+  if (heads.length) {
+    px = heads.reduce((a, h) => a + h.x + h.w / 2, 0) / heads.length;
+    py = heads.reduce((a, h) => a + h.y + h.h / 2, 0) / heads.length;
+  }
+  return { ...cam, s: cam.s * k, tx: px + (cam.tx - px) * k, ty: py + (cam.ty - py) * k };
+}
+
+/** Backdrop prims plus the balloon keep-out boxes for the set pieces. */
+export function buildScenery(input: BackdropInput): Scenery {
   const { setting: s, cam } = input;
-  const c: Ctx = { cam, out: [], key: s.place };
+  const heads = input.heads ?? [];
+  const shot = input.shot ?? 'wide';
+  const c: Ctx = { cam, out: [], key: s.place, heads, avoid: [] };
   const has = (p: string) => s.pieces.includes(p as never);
   if (s.place === 'none' && !has('sky')) {
     for (const st of input.sitters) seatPiece(c, st);
-    return c.out;
+    return { prims: c.out, avoid: c.avoid };
   }
   if (s.indoor) {
-    wall(c, s);
-    if (has('garage-door')) garageDoor(c, 250);
-    floor(c, s);
-    if (has('window')) {
-      const wx = s.place === 'kitchen' ? 175 : s.place === 'office' ? -175 : -140;
-      if (s.place !== 'garage') windowPiece(c, s, wx);
-    }
-    if (has('shelf')) shelf(c, -110);
-    if (has('bike')) bike(c, 72, -128);
-    if (has('fridge')) fridge(c, -185);
-    if (has('counter')) counter(c, 80, 330);
+    const sc: Ctx = { ...c, cam: setCamera(cam, shot, heads) };
+    buildInterior(sc, { setting: s, cam: sc.cam, shot });
   } else {
     sky(c, s.time);
     sunMoon(c, s);
@@ -388,5 +291,5 @@ export function buildBackdrop(input: BackdropInput): Prim[] {
   if (has('desk')) desk(c, input.deskX ?? 0, s.time === 'night');
   if (has('bench')) bench(c, 0, s.seat.height);
   for (const st of input.sitters) if (s.seat.kind !== 'bench' && s.seat.kind !== 'kerb') seatPiece(c, st);
-  return c.out;
+  return { prims: c.out, avoid: c.avoid };
 }

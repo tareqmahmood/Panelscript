@@ -9,7 +9,8 @@ export type Hex = `#${string}`;
 /** Every colour role the Inker resolves. Prims name these; raw SVG hex snaps to `color.snap`. */
 export const PALETTE_ROLES = [
   'paper', 'ink',
-  'skin', 'white', 'teal', 'mustard', 'navy', 'denim', 'brown', 'brown2', 'dark', 'red',
+  'skin', 'skin-light', 'skin-fair', 'skin-olive', 'skin-tan', 'skin-brown', 'skin-deep',
+  'white', 'teal', 'mustard', 'navy', 'denim', 'brown', 'brown2', 'dark', 'red',
   'sky1', 'sky2', 'sky3', 'sun', 'hill', 'ground', 'wood', 'metal', 'leaf', 'trunk', 'lamp',
   'blush', 'mouth',
 ] as const;

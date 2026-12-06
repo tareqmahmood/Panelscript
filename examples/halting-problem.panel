@@ -1,0 +1,16 @@
+title: The Halting Problem
+
+character mia: short, round glasses, messy bun, palette teal
+character sam: tall, skin brown, locs, blazer, palette navy
+
+panel wide: office
+  sam (standing, neutral): "When will your job finish?"
+  mia (sitting, smug): "That's provably undecidable."
+
+panel medium: office
+  mia (sitting, pointing, smug): "Turing proved it. In 1936."
+  sam (standing, arms crossed, neutral)
+
+panel medium: office
+  sam (standing, neutral): "Great. So, Friday?"
+  mia (sitting, slumped, horrified 0.6, tired 0.4)

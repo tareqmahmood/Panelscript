@@ -147,6 +147,8 @@ export interface Patch {
   scale: number;
   /** Tufts on the silhouette edges: radius += amp * zigzag(lat / period). */
   tuft?: { amp: number; period: number };
+  /** Where the patch stops instead of the pole (a band: a balding fringe from the temples to the nape). */
+  pole?: number;
 }
 
 export function edgeLat(edge: Patch['edge'], lon: number): number {
@@ -172,7 +174,7 @@ const zig = (t: number) => 1 - 2 * Math.abs(((t % 1) + 1) % 1 - 0.5) * 2;
 export function projectPatch(h: Head, pt: Patch, half: 'front' | 'back'): Pt[][] {
   const w0 = half === 'front' ? -90 : 90;
   const w1 = w0 + 180;
-  const pole = pt.side === 'above' ? 90 : -90;
+  const pole = pt.pole ?? (pt.side === 'above' ? 90 : -90);
   // intervals in phi = lon + yaw space
   const pieces: [number, number][] = [];
   if (pt.lon === 'full') pieces.push([w0, w1]);

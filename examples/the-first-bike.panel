@@ -3,8 +3,8 @@ style: clean
 
 style memory extends loose:
   color: mode mono, paper #f3ead8, ink #4a3b2a
-  line: wobble 1.6
-  shading: method hatch, spacing 5
+  line: wobble 1.5
+  shading: method halftone, spacing 5
   balloon: roundness 2
 
 emotion sheepish:

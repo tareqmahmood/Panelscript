@@ -4,17 +4,24 @@
  * warnings and are skipped, so a script never fails because of its scenery.
  */
 
-export type Place = 'park' | 'office' | 'kitchen' | 'garage' | 'street' | 'room' | 'outdoors' | 'none';
+export type Place =
+  | 'park' | 'office' | 'kitchen' | 'garage' | 'street' | 'room' | 'bedroom' | 'cafe' | 'server-room' | 'classroom'
+  | 'outdoors' | 'none';
 export type TimeOfDay = 'dawn' | 'morning' | 'day' | 'dusk' | 'night';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 
 export type PieceName =
   | 'sky' | 'sun' | 'moon' | 'hills' | 'ground' | 'bench' | 'lamp' | 'tree' | 'wall' | 'floor' | 'window'
-  | 'desk' | 'fridge' | 'counter' | 'shelf' | 'bike' | 'garage-door' | 'houses' | 'kerb';
+  | 'desk' | 'fridge' | 'counter' | 'shelf' | 'bike' | 'garage-door' | 'houses' | 'kerb'
+  | 'bed' | 'nightstand' | 'poster' | 'pendant' | 'menu' | 'espresso' | 'rack' | 'chalkboard' | 'whiteboard' | 'clock'
+  | 'bookcase' | 'plant';
+
+/** Places with walls and a floor (drawn by the interior set builder). */
+export const INDOOR_PLACES: readonly Place[] = ['office', 'kitchen', 'garage', 'room', 'bedroom', 'cafe', 'server-room', 'classroom'];
 
 /** How sitters are supported: a fixed seat range (bench), a seat made per sitter, or a kerb. */
 export interface SeatRule {
-  kind: 'bench' | 'chair' | 'stool' | 'kerb' | 'crate';
+  kind: 'bench' | 'chair' | 'side-chair' | 'stool' | 'kerb' | 'crate';
   height: number;
   /** For a fixed seat: the world x range a sitter's pelvis may occupy. */
   range?: [number, number];
@@ -23,6 +30,10 @@ export interface SeatRule {
 export interface Setting {
   /** Normalised text, used to recognise the same place across panels. */
   key: string;
+  /** Like key without the time of day: the same room at night is the same stage. */
+  room: string;
+  /** True when the text named a time of day (otherwise `time` is the default, day). */
+  timeGiven: boolean;
   text: string;
   place: Place;
   indoor: boolean;
@@ -39,8 +50,26 @@ const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
   outdoors: { place: 'outdoors', pieces: ['hills', 'ground'] },
   outside: { place: 'outdoors', pieces: ['hills', 'ground'] },
   field: { place: 'outdoors', pieces: ['hills', 'ground'] },
-  office: { place: 'office', pieces: ['wall', 'floor', 'window', 'desk'] },
-  kitchen: { place: 'kitchen', pieces: ['wall', 'floor', 'window', 'fridge', 'counter'] },
+  office: { place: 'office', pieces: ['wall', 'floor', 'window', 'desk', 'plant'] },
+  'open office': { place: 'office', pieces: ['wall', 'floor', 'window', 'desk', 'plant', 'whiteboard'] },
+  'meeting room': { place: 'office', pieces: ['wall', 'floor', 'window', 'whiteboard', 'clock'] },
+  'conference room': { place: 'office', pieces: ['wall', 'floor', 'window', 'whiteboard', 'clock'] },
+  'server room': { place: 'server-room', pieces: ['wall', 'floor', 'rack'] },
+  'data center': { place: 'server-room', pieces: ['wall', 'floor', 'rack'] },
+  'data centre': { place: 'server-room', pieces: ['wall', 'floor', 'rack'] },
+  datacenter: { place: 'server-room', pieces: ['wall', 'floor', 'rack'] },
+  'server farm': { place: 'server-room', pieces: ['wall', 'floor', 'rack'] },
+  cafe: { place: 'cafe', pieces: ['wall', 'floor', 'window', 'espresso', 'menu', 'pendant', 'plant'] },
+  'coffee shop': { place: 'cafe', pieces: ['wall', 'floor', 'window', 'espresso', 'menu', 'pendant', 'plant'] },
+  coffeeshop: { place: 'cafe', pieces: ['wall', 'floor', 'window', 'espresso', 'menu', 'pendant', 'plant'] },
+  classroom: { place: 'classroom', pieces: ['wall', 'floor', 'window', 'chalkboard', 'clock'] },
+  'lecture hall': { place: 'classroom', pieces: ['wall', 'floor', 'chalkboard', 'clock'] },
+  'lecture theatre': { place: 'classroom', pieces: ['wall', 'floor', 'chalkboard', 'clock'] },
+  'seminar room': { place: 'classroom', pieces: ['wall', 'floor', 'window', 'whiteboard', 'clock'] },
+  school: { place: 'classroom', pieces: ['wall', 'floor', 'window', 'chalkboard', 'clock'] },
+  library: { place: 'room', pieces: ['wall', 'floor', 'window', 'bookcase'] },
+  study: { place: 'room', pieces: ['wall', 'floor', 'window', 'bookcase'] },
+  kitchen: { place: 'kitchen', pieces: ['wall', 'floor', 'window', 'fridge', 'counter', 'pendant'] },
   garage: { place: 'garage', pieces: ['wall', 'floor', 'shelf', 'bike', 'garage-door'] },
   street: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
   road: { place: 'street', pieces: ['houses', 'kerb'] },
@@ -49,8 +78,8 @@ const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
   neighbourhood: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
   neighborhood: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
   room: { place: 'room', pieces: ['wall', 'floor', 'window'] },
-  bedroom: { place: 'room', pieces: ['wall', 'floor', 'window'] },
-  'living room': { place: 'room', pieces: ['wall', 'floor', 'window'] },
+  bedroom: { place: 'bedroom', pieces: ['wall', 'floor', 'window', 'bed', 'nightstand', 'poster'] },
+  'living room': { place: 'room', pieces: ['wall', 'floor', 'window', 'bookcase', 'plant'] },
   home: { place: 'room', pieces: ['wall', 'floor', 'window'] },
 };
 
@@ -59,6 +88,11 @@ const PIECE_WORDS: Record<string, PieceName> = {
   desk: 'desk', window: 'window', fridge: 'fridge', counter: 'counter', shelf: 'shelf', shelves: 'shelf', bike: 'bike',
   bicycle: 'bike', hills: 'hills', hill: 'hills', houses: 'houses', house: 'houses', kerb: 'kerb', curb: 'kerb',
   pavement: 'kerb', sidewalk: 'kerb', sun: 'sun', moon: 'moon', grass: 'ground',
+  bed: 'bed', nightstand: 'nightstand', 'bedside table': 'nightstand', poster: 'poster', pendant: 'pendant',
+  'pendant lamp': 'pendant', menu: 'menu', 'menu board': 'menu', espresso: 'espresso', 'coffee machine': 'espresso',
+  'espresso machine': 'espresso', rack: 'rack', racks: 'rack', 'server rack': 'rack', 'server racks': 'rack', servers: 'rack',
+  server: 'rack', chalkboard: 'chalkboard', blackboard: 'chalkboard', whiteboard: 'whiteboard', clock: 'clock',
+  bookcase: 'bookcase', bookshelf: 'bookcase', books: 'bookcase', plant: 'plant', plants: 'plant',
 };
 
 const TIMES: Record<string, TimeOfDay> = {
@@ -71,13 +105,13 @@ const FILLER = new Set(['a', 'an', 'the', 'at', 'in', 'on', 'of', 'with', 'near'
 
 export const SETTING_WORDS: readonly string[] = [...Object.keys(PLACES), ...Object.keys(PIECE_WORDS), ...Object.keys(TIMES), ...Object.keys(SEASONS)];
 
-const EMPTY: Setting = { key: '', text: '', place: 'none', indoor: false, time: 'day', pieces: [], seat: { kind: 'crate', height: 34 }, warnings: [] };
+const EMPTY: Setting = { key: '', room: '', timeGiven: false, text: '', place: 'none', indoor: false, time: 'day', pieces: [], seat: { kind: 'crate', height: 34 }, warnings: [] };
 
 /** Parse a panel's setting text. Never throws; unknown words are listed in `warnings`. */
 export function parseSetting(text: string | undefined): Setting {
   const raw = (text ?? '').trim();
   if (!raw) return { ...EMPTY, pieces: [], warnings: [] };
-  const words = raw.toLowerCase().split(/[\s,;]+/).filter(Boolean).map((w) => w.replace(/[^a-z0-9-]/g, '')).filter(Boolean);
+  const words = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[\s,;]+/).filter(Boolean).map((w) => w.replace(/[^a-z0-9-]/g, '')).filter(Boolean);
   let place = 'none' as Place;
   const pieces = new Set<PieceName>();
   let time: TimeOfDay | undefined;
@@ -121,7 +155,7 @@ export function parseSetting(text: string | undefined): Setting {
     const outdoorish = ['bench', 'lamp', 'tree', 'hills', 'houses', 'kerb'].some((p) => pieces.has(p as PieceName));
     place = outdoorish ? 'outdoors' : 'room';
   }
-  const indoor = place === 'office' || place === 'kitchen' || place === 'garage' || place === 'room';
+  const indoor = INDOOR_PLACES.includes(place);
   if (indoor) {
     pieces.add('wall');
     pieces.add('floor');
@@ -138,8 +172,10 @@ export function parseSetting(text: string | undefined): Setting {
   }
   const seat: SeatRule = pieces.has('bench')
     ? { kind: 'bench', height: 40, range: [-86, 86] }
-    : place === 'office' || place === 'room'
+    : place === 'office' || place === 'server-room'
       ? { kind: 'chair', height: 40 }
+      : place === 'room' || place === 'bedroom' || place === 'cafe' || place === 'classroom'
+        ? { kind: 'side-chair', height: 40 }
       : place === 'kitchen'
         ? { kind: 'stool', height: 44 }
         : place === 'street'
@@ -147,6 +183,8 @@ export function parseSetting(text: string | undefined): Setting {
           : { kind: 'crate', height: 34 };
   return {
     key: [place, [...pieces].sort().join('+'), t, season ?? ''].join('|'),
+    room: [place, [...pieces].filter((p) => p !== 'sun' && p !== 'moon').sort().join('+'), season ?? ''].join('|'),
+    timeGiven: time !== undefined,
     text: raw,
     place,
     indoor,

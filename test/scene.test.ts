@@ -146,7 +146,9 @@ test('shorthand: reference cast stays canonical, new characters map words, unkno
     assert.equal(dad.spec.colors.top, 'navy');
     assert.notEqual(dad.spec.colors.bottom, 'navy');
   }
-  assert.equal(dad.warnings.length, 2);
+  // moustache and flat cap are drawn now (milestone 4)
+  assert.equal(dad.warnings.length, 0);
+  if (dad.kind === 'human') assert.deepEqual(dad.spec.parts!.map((p) => p.kind), ['moustache', 'flat cap']);
   const kid = specFromShorthand('kid-rex', [['kid'], ['shaggy', 'hair'], ['palette', 'mustard']]);
   if (kid.kind === 'human') assert.ok(kid.spec.parts!.some((p) => p.kind === 'hair.shaggy'));
   const cat = specFromShorthand('pip', [['cat'], ['small'], ['ginger', 'tabby']]);
@@ -170,4 +172,101 @@ test('a seated close-up crops at the chest: head over shoulders, hands out of fr
       assert.ok(y > h, `${w}x${h}: ${p.id} visible at y ${y.toFixed(0)}`);
     }
   }
+});
+
+const backdropIds = (st: { backdrop: { id?: string }[] }) => st.backdrop.map((p) => p.id ?? '');
+
+test('indoor close-ups keep recognisable set pieces from the same room', () => {
+  const plans = [
+    panel('wide', [ch('mia', ['sitting']), ch('rex', ['standing'])], { setting: 'kitchen, night', w: 480 }),
+    panel('close-up', [ch('mia', ['sitting'])], { setting: 'kitchen, night', w: 250, h: 410, subjects: ['mia'] }),
+  ];
+  const [, cu] = stageStrip(plans, cast, { order: ['mia', 'rex'] });
+  const ids = backdropIds(cu!);
+  const pieces = ['scene.fridge', 'scene.window.frame', 'scene.counter'].filter((p) => ids.includes(p));
+  assert.ok(pieces.length >= 1, `close-up shows set pieces, got ${ids.filter((i) => !i.includes('glow')).slice(0, 12).join(', ')}`);
+});
+
+test('time of day indoors: night darkens the wall and puts a moon in the window; dusk and morning differ', () => {
+  const at = (t: string) => stageStrip([panel('wide', [ch('mia', ['standing'])], { setting: `kitchen, ${t}`, w: 480 })], cast, { order: ['mia'] })[0]!;
+  const night = backdropIds(at('night'));
+  assert.ok(night.includes('scene.wall.night'), 'night wall screen');
+  assert.ok(night.includes('scene.window.moon'), 'moon in the window');
+  assert.ok(night.some((i) => i.startsWith('scene.pendant.glow')), 'a lamp is lit');
+  const roleOf = (st: ReturnType<typeof at>) => st.backdrop.find((p) => p.id === 'scene.wall')!.role;
+  assert.notEqual(roleOf(at('dusk')), roleOf(at('day')));
+  assert.ok(backdropIds(at('morning')).some((i) => i.startsWith('scene.beam')), 'morning light through the window');
+  assert.ok(!backdropIds(at('day')).some((i) => i.startsWith('scene.beam')));
+});
+
+test('busy set pieces never sit right behind a head (garage bike)', () => {
+  for (const size of ['wide', 'medium', 'close-up'] as ShotSize[])
+    for (const w of [260, 330, 480]) {
+      const [st] = stageStrip([panel(size, [ch('rex', ['standing'])], { setting: 'garage', w, h: 410, subjects: ['rex'] })], cast, { order: ['rex'] });
+      const a = st!.characters[0]!.anchors;
+      const r = a.head.r;
+      const hb = { x0: a.head.cx - r, x1: a.head.cx + r, y0: a.headTop[1], y1: a.head.cy + r };
+      for (const p of st!.backdrop.filter((q) => q.id?.startsWith('scene.bike.wheel'))) {
+        const xs = p.pts.map((q) => q[0]), ys = p.pts.map((q) => q[1]);
+        const hit = Math.min(...xs) < hb.x1 && Math.max(...xs) > hb.x0 && Math.min(...ys) < hb.y1 && Math.max(...ys) > hb.y0;
+        assert.ok(!hit, `${size} ${w}: ${p.id} behind the head`);
+      }
+    }
+});
+
+test('set pieces give balloons keep-out boxes (lamp head outdoors)', () => {
+  const [st] = stageStrip([panel('wide', [ch('mia', ['sitting']), ch('rex', ['sitting'])], { setting: 'park bench, dusk', w: 500 })], cast, { order: ['mia', 'rex'] });
+  assert.ok(st!.avoid.length >= 1, 'lamp head is avoided');
+  for (const b of st!.avoid) assert.ok(b.w > 0 && b.h > 0 && b.x < 500 && b.x + b.w > 0);
+});
+
+test('new settings: cafe, server room, classroom, bedroom; unknown words still warn', () => {
+  const cases: [string, string, string, string][] = [
+    ['cafe, morning', 'cafe', 'espresso', 'scene.espresso'],
+    ['café', 'cafe', 'menu', 'scene.menu'],
+    ['server room', 'server-room', 'rack', 'scene.rack.0'],
+    ['data center, night', 'server-room', 'rack', 'scene.tray'],
+    ['classroom', 'classroom', 'chalkboard', 'scene.board'],
+    ['lecture hall', 'classroom', 'chalkboard', 'scene.board'],
+    ['bedroom, night', 'bedroom', 'bed', 'scene.bed'],
+  ];
+  for (const [text, place, piece, prim] of cases) {
+    const s = parseSetting(text);
+    assert.equal(s.place, place, text);
+    assert.ok(s.indoor, text);
+    assert.ok(s.pieces.includes(piece as never), `${text}: ${piece}`);
+    assert.deepEqual(s.warnings, [], text);
+    const [st] = stageStrip([panel('wide', [ch('mia', ['standing']), ch('rex', ['sitting'])], { setting: text, w: 520 })], cast, { order: ['mia', 'rex'] });
+    assert.ok(backdropIds(st!).some((i) => i.startsWith(prim)), `${text}: draws ${prim}`);
+  }
+  const s = parseSetting('spaceship bridge, night');
+  assert.ok(s.warnings.length >= 1);
+  assert.equal(s.time, 'night');
+});
+
+test('the same room at another time of day is the same stage', () => {
+  const plans = [
+    panel('wide', [ch('mia', ['standing']), ch('rex', ['standing'])], { setting: 'office, morning' }),
+    panel('wide', [ch('mia', ['standing']), ch('rex', ['standing'])], { setting: 'office, night' }),
+  ];
+  const st = stageStrip(plans, cast, { order: ['mia', 'rex'] });
+  const xs = st.map((p) => p.characters.map((c) => c.anchors.head.cx - p.cam.tx).map((x) => Math.round(x / p.cam.s)));
+  assert.deepEqual(xs[0], xs[1]);
+});
+
+test('the first speaker stands on the left', () => {
+  // rex is mentioned first in the script, but mia speaks first in the panel
+  const plans = [panel('wide', [ch('mia', ['standing'], { firstLine: 0 }), ch('rex', ['standing'], { firstLine: 1 })], { setting: 'office' })];
+  const [st] = stageStrip(plans, cast, { order: ['rex', 'mia'] });
+  const x = (id: string) => st!.characters.find((c) => c.id === id)!.anchors.head.cx;
+  assert.ok(x('mia') < x('rex'));
+  assert.ok(!st!.warnings.some((w) => w.includes('reading order')));
+});
+
+test('pointing with no target aims at the other character', () => {
+  const [st] = stageStrip([panel('wide', [ch('mia', ['standing']), ch('rex', ['standing', 'pointing'])], { setting: 'office' })], cast, { order: ['mia', 'rex'] });
+  const rex = st!.characters.find((c) => c.id === 'rex')!;
+  const hand = rex.prims.filter((p) => /hand|forearm|arm/.test(p.id ?? ''));
+  const minX = Math.min(...hand.flatMap((p) => p.pts.map((q) => q[0])));
+  assert.ok(minX < rex.anchors.head.cx - rex.anchors.head.r * 2, 'an arm reaches toward mia on the left');
 });

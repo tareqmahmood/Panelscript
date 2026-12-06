@@ -4,57 +4,14 @@ import type { Head, Patch } from './head.ts';
 import { eyeHead, facePt, hp, limbHalf, mapFace, profileBump, projectPatch, sph, toView, viewToScreen } from './head.ts';
 import type { Item, Make } from './items.ts';
 import { BAND } from './items.ts';
-import type { PartSpec, Vec3 } from './types.ts';
-import { rotY, vadd, project, hull, clamp } from './space.ts';
-import { FEATURE_MIN_COS } from './face.ts';
-import type { Prim } from '../core/prim.ts';
-
-/**
- * Head pieces are ordered inside the head band: `behind` pieces (sorted by depth) draw before the
- * skull, the rest by rank after it. Ranks: beard 10, mustache 12, face 19-25, near ear 30,
- * hair 40-45, glasses 50.
- */
-export interface HeadPiece {
-  prim: Prim;
-  rank: number;
-  behind?: boolean;
-  depth?: number;
-}
-export interface HeadCtx {
-  h: Head;
-  mk: Make;
-  color: (role: 'hair' | 'skin' | 'top' | 'accent') => string;
-  part: PartSpec;
-}
-export interface BodyCtx {
-  yaw: number;
-  mk: Make;
-  color: (role: 'top' | 'hair' | 'skin' | 'accent') => string;
-  /** Body-frame points of the neck base and spine (unit vector pelvis -> neck). */
-  neck: Vec3;
-  up: Vec3;
-  shoulder: number;
-  depth: number;
-  neckW: number;
-  torso: number;
-}
-export interface PartDef {
-  head?: (c: HeadCtx) => HeadPiece[];
-  body?: (c: BodyCtx) => Item[];
-  /** Torso hem extension (hoodies are longer). */
-  torsoExt?: number;
-}
-
-const patchPieces = (c: HeadCtx, patch: Patch, id: string, rank: number, role: string, shade = true): HeadPiece[] => {
-  const out: HeadPiece[] = [];
-  const back = projectPatch(c.h, patch, 'back');
-  back.forEach((pts, i) =>
-    out.push({ prim: c.mk('shape', pts, `${id}.back${i ? i : ''}`, { role, shade }), rank: 0, behind: true, depth: -c.h.r * 0.6 }),
-  );
-  const front = projectPatch(c.h, patch, 'front');
-  front.forEach((pts, i) => out.push({ prim: c.mk('shape', pts, `${id}${i ? '.' + i : ''}`, { role, shade }), rank }));
-  return out;
-};
+import type { Vec3 } from './types.ts';
+import { project, hull, clamp } from './space.ts';
+import { FEATURE_MIN_COS, mouthGeom } from './face.ts';
+import type { HeadCtx, HeadPiece, PartDef } from './part-kit.ts';
+import { patchPieces } from './part-kit.ts';
+import { HAIR } from './hair.ts';
+import { CLOTHES } from './clothes.ts';
+export type { HeadCtx, HeadPiece, BodyCtx, PartDef } from './part-kit.ts';
 
 // Hairlines as (lon, lat) control points, drawn for the canonical right-facing character
 // (lon + = the character's left side). Mirroring flips the sweep for left-facing views.
@@ -68,7 +25,39 @@ const BEARD_EDGE: Patch['edge'] = [
   [-106, 4], [-92, -2], [-78, -16], [-60, -28], [-40, -33], [-24, -38], [-12, -44], [0, -46], [12, -44], [24, -38], [40, -33], [60, -28], [78, -16], [92, -2], [106, 4],
 ];
 
-export const PARTS: Readonly<Record<string, PartDef>> = {
+/**
+ * A moustache: a face-plane shape wrapped on the head, under the nose. It never covers the
+ * mouth: when the mouth opens (or smirks) it lifts and thins so the top lip stays visible, in
+ * profile too (the old nit where Rex's open mouth vanished under it).
+ */
+const MOUSTACHE: Record<string, { top: Pt[]; bot: Pt[] }> = {
+  // outer tip -> centre, right half (u < 0); mirrored for the left
+  scruffy: { top: [[-0.32, 0.52], [-0.22, 0.4], [-0.06, 0.37], [0, 0.39]], bot: [[-0.18, 0.46], [0, 0.455]] },
+  // a full, rounded "chevron" with tips at the mouth corners
+  full: { top: [[-0.3, 0.5], [-0.24, 0.4], [-0.1, 0.355], [0, 0.375]], bot: [[-0.2, 0.47], [-0.08, 0.455], [0, 0.465]] },
+};
+function moustache(c: HeadCtx, id: string, kind: keyof typeof MOUSTACHE): HeadPiece[] {
+  const { h, mk } = c;
+  const eh = eyeHead(h);
+  const ctr = hp(eh, facePt(eh, 0.03 * h.s, 0.46));
+  if (!(ctr.c >= FEATURE_MIN_COS || (h.profile > 0.3 && ctr.c > -0.3))) return [];
+  const shape = MOUSTACHE[kind]!;
+  const bottom = Math.max(...shape.bot.map((p) => p[1]));
+  const { top } = mouthGeom(c.face);
+  const lift = Math.max(0, bottom - (top - 0.02));
+  const open = clamp(c.face.mo / 0.6, 0, 1);
+  // thinner when lifted: the bottom edge rises more than the top
+  const y = (v: number, isBot: boolean) => v - lift * (isBot ? 1 : 0.55) - (isBot ? 0 : 0) - open * 0.0;
+  const tipUp = 0.06 * open;
+  const half = (pts: Pt[], isBot: boolean): Pt[] => pts.map(([u, v], i) => [u, y(v, isBot) - (!isBot && i === 0 ? tipUp : 0)] as Pt);
+  const topR = half(shape.top, false);
+  const botR = half(shape.bot, true);
+  const mirror = (pts: Pt[]): Pt[] => pts.map(([u, v]) => [-u, v] as Pt);
+  const uv: Pt[] = [...topR, ...mirror([...topR].reverse()).slice(1), ...mirror(botR).filter((p) => p[0] !== 0), ...[...botR].reverse()];
+  return [{ prim: mk('shape', mapFace(eh, uv, true, 0.04), id, { role: c.color('hair'), shade: true }), rank: 12 }];
+}
+
+const CORE: Record<string, PartDef> = {
   'hair.bun': {
     head: (c) => {
       const { h, mk } = c;
@@ -109,13 +98,7 @@ export const PARTS: Readonly<Record<string, PartDef>> = {
       const { h, mk } = c;
       const role = c.color('hair');
       const out = patchPieces(c, { lon: [-106, 106], edge: BEARD_EDGE, side: 'below', scale: 1.05, tuft: { amp: 0.05, period: 12 } }, 'beard', 10, role);
-      // mustache: a face-plane shape wrapped on the head
-      const eh = eyeHead(h);
-      const ctr = hp(eh, facePt(eh, 0.03 * h.s, 0.46));
-      if (ctr.c >= FEATURE_MIN_COS || (h.profile > 0.3 && ctr.c > -0.3)) {
-        const uv: Pt[] = [[-0.32, 0.52], [-0.22, 0.4], [-0.06, 0.37], [0, 0.39], [0.06, 0.37], [0.22, 0.4], [0.32, 0.52], [0.18, 0.46], [0, 0.455], [-0.18, 0.46]];
-        out.push({ prim: mk('shape', mapFace(eh, uv, true, 0.04), 'beard.mustache', { role, shade: true }), rank: 12 });
-      }
+      out.push(...moustache(c, 'beard.mustache', 'scruffy'));
       return out;
     },
   },
@@ -216,8 +199,12 @@ export const PARTS: Readonly<Record<string, PartDef>> = {
   },
 };
 
+CORE.moustache = { head: (c) => moustache(c, 'moustache', 'full') };
+
+export const PARTS: Readonly<Record<string, PartDef>> = { ...CORE, ...HAIR, ...CLOTHES };
+
 /** Ears are part of the face spec (face.ears), not a part. */
-export function ears(h: Head, mk: Make): HeadPiece[] {
+export function ears(h: Head, mk: Make, skin = 'skin'): HeadPiece[] {
   const out: HeadPiece[] = [];
   for (const side of [-1, 1] as const) {
     const tag = side < 0 ? 'R' : 'L';
@@ -226,7 +213,7 @@ export function ears(h: Head, mk: Make): HeadPiece[] {
     // seen from the side the ear is a narrow upright C; from the front it pokes out as a half oval
     const rx = (front ? 0.1 : 0.13) * h.r;
     const ry = 0.19 * h.r;
-    out.push({ prim: mk('shape', ellipsePts(q.p[0], q.p[1], rx, ry, 14), `ear.${tag}`, { role: 'skin' }), rank: 30, behind: !front, depth: q.d - h.r });
+    out.push({ prim: mk('shape', ellipsePts(q.p[0], q.p[1], rx, ry, 14), `ear.${tag}`, { role: skin }), rank: 30, behind: !front, depth: q.d - h.r });
     if (front && q.c > 0.4) {
       // a short inner fold on the face side, not a ring (a ring reads as an eye)
       const a0 = h.s > 0 ? 130 : -50;

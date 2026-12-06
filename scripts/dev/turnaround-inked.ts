@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { place } from '../../src/core/prim.ts';
 import type { Prim } from '../../src/core/prim.ts';
-import { buildCharacter, MIA, REX, VIEW_NAMES } from '../../src/pencils/index.ts';
+import { buildCharacter, CAST, MIA, REX, VIEW_NAMES } from '../../src/pencils/index.ts';
 import type { BuildOptions, CharacterSpec } from '../../src/pencils/index.ts';
 import { createInkContext, ink, resolveStyle, DEFAULT_STYLE } from '../../src/inker/index.ts';
 
@@ -25,13 +25,12 @@ const groundLine = (x0: number, x1: number, gy: number): Prim => ({
   shadeDir: 'br', opacity: 1, seed: 7, presampled: false,
 });
 
-function cell(x: number, w: number, h: number, spec: CharacterSpec, opts: BuildOptions, k: number, lab: string, head = false) {
+function cell(x: number, w: number, h: number, spec: CharacterSpec, opts: BuildOptions, k: number, lab: string, head = false, hk = 2.3) {
   const full: BuildOptions = { eyes: style.face.eyes, limbScale: style.figure.limbScale, ...opts };
   const { prims, anchors } = buildCharacter(spec, full);
   const cx = x + w / 2;
   let body: string;
   if (head) {
-    const hk = 2.3;
     const ox = cx - anchors.head.cx * hk;
     const oy = y + h / 2 - anchors.head.cy * hk + 6;
     body = ink(place(prims, ox, oy, hk), style, ctx);
@@ -56,22 +55,44 @@ const POSES: [string, BuildOptions][] = [
   ['waving, joyful', { poses: ['waving'], emotions: [['joyful', 1]] }],
   ['arms raised, joyful', { poses: ['arms raised'], emotions: [['joyful', 1]] }],
   ['shrugging', { poses: ['shrugging'], emotions: [['amused', 0.5]] }],
+  ['running, scared', { poses: ['running'], emotions: [['scared', 1]] }],
+  ['crouched, curious', { poses: ['standing', 'crouched'], emotions: [['curious', 1]] }],
+  ['facepalm, embarrassed', { poses: ['facepalm'], emotions: [['embarrassed', 1]] }],
+  ['typing, worried', { poses: ['sitting', 'typing'], seatY: -40, emotions: [['worried', 1]] }],
+  ['thinking', { poses: ['thinking'], emotions: [['curious', 0.5]] }],
+  ['hands on hips, annoyed', { poses: ['hands on hips'], emotions: [['annoyed', 0.8]] }],
+  ['leaning, smug', { poses: ['standing', 'leaning'], emotions: [['smug', 0.7]] }],
 ];
-for (const view of ['facing right', 'profile right'] as const) {
+for (const view of ['front', 'facing right', 'profile right'] as const) {
   heading(`mia: poses, ${view}`);
-  POSES.forEach(([lab, o], i) => cell(20 + i * 185, 185, 240, MIA, { ...o, view }, 1.25, lab));
+  POSES.slice(0, 7).forEach(([lab, o], i) => cell(20 + i * 160, 160, 240, MIA, { ...o, view }, 1.25, lab));
+  y += 262;
+  POSES.slice(7).forEach(([lab, o], i) => cell(20 + i * 160, 160, 240, MIA, { ...o, view }, 1.25, lab));
   y += 262;
 }
 
 const EMO: [string, [string, number][]][] = [
-  ['neutral', [['neutral', 1]]], ['tired', [['tired', 1]]], ['smug', [['smug', 1]]],
-  ['horrified .6 amused .4', [['horrified', 0.6], ['amused', 0.4]]], ['joyful', [['joyful', 1]]],
-  ['worried', [['worried', 1]]], ['annoyed', [['annoyed', 1]]], ['surprised', [['surprised', 1]]],
+  ['neutral', [['neutral', 1]]], ['tired', [['tired', 1]]], ['smug', [['smug', 1]]], ['horrified', [['horrified', 1]]],
+  ['horr .6 amused .4', [['horrified', 0.6], ['amused', 0.4]]], ['joyful', [['joyful', 1]]], ['worried', [['worried', 1]]],
+  ['annoyed', [['annoyed', 1]]], ['surprised', [['surprised', 1]]], ['scared', [['scared', 1]]], ['sad', [['sad', 1]]],
+  ['embarrassed', [['embarrassed', 1]]], ['curious', [['curious', 1]]],
 ];
-for (const [spec, view] of [[MIA, 'facing right'], [MIA, 'profile right'], [REX, 'facing left']] as const) {
+for (const [spec, view] of [[MIA, 'front'], [MIA, 'facing right'], [MIA, 'profile right'], [REX, 'facing left'], [CAST.amara!, 'facing right']] as const) {
   heading(`${spec.id}: expressions, ${view}`);
-  EMO.forEach(([lab, em], i) => cell(20 + i * 140, 140, 150, spec, { view, emotions: em }, 1, lab, true));
-  y += 172;
+  EMO.forEach(([lab, em], i) => cell(20 + i * 86, 86, 96, spec, { view, emotions: em }, 1, lab, true, 1.5));
+  y += 118;
+}
+heading('rex: horrified 0.7, worried 0.3 (all-green, last panel)');
+(['front', 'facing left', 'profile left'] as const).forEach((view, i) =>
+  cell(20 + i * 120, 120, 110, REX, { view, poses: ['sitting', 'slumped'], emotions: [['horrified', 0.7], ['worried', 0.3]] }, 1, view, true, 1.6),
+);
+y += 132;
+
+const LINEUP = ['mia', 'rex', 'amara', 'kenji', 'priya', 'diego', 'noor', 'sam', 'grace', 'zuri', 'arjun'];
+for (const view of ['front', 'facing right', 'profile right', 'back right'] as const) {
+  heading(`cast line-up: ${view}`);
+  LINEUP.forEach((id, i) => cell(20 + i * 102, 102, 220, CAST[id]!, { view }, 1.05, id));
+  y += 242;
 }
 
 const H = y + 10;

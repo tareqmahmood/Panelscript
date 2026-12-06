@@ -41,7 +41,8 @@ function emotionExpander(blocks: readonly EmotionBlock[], warn: (m: string) => v
   const byId = new Map(blocks.map((b) => [b.id.value, b]));
   const warned = new Set<string>();
   const expand = (name: string, w: number, depth: number, out: Expanded): void => {
-    if (EMOTIONS[name]) {
+    // a script emotion with a built-in's name overrides the built-in
+    if (EMOTIONS[name] && !byId.has(name)) {
       out.emotions.push([name, w]);
       return;
     }
@@ -105,6 +106,7 @@ export function planScript(ast: Script): Plan {
 
   // ---- panels (a panel without a setting stays where the previous one was)
   let lastSetting: string | undefined;
+  let prevSetting: Setting | undefined;
   const lastByStyle = new Map<string, string>();
   // a character with no pose keeps their base pose (sitting, standing) from their last panel in
   // the same place, so a reaction close-up doesn't stand them up
@@ -116,18 +118,25 @@ export function planScript(ast: Script): Plan {
     const text = panel.setting?.value ?? lastByStyle.get(styleKey) ?? lastSetting;
     lastSetting = text;
     if (text !== undefined) lastByStyle.set(styleKey, text);
-    const setting = parseSetting(text);
+    let setting = parseSetting(text);
+    // `kitchen` right after `kitchen, morning` is the same room at the same time
+    if (!setting.timeGiven && prevSetting && prevSetting.room === setting.room && prevSetting.timeGiven)
+      setting = parseSetting(`${text}, ${prevSetting.time}`);
+    prevSetting = setting;
     for (const w of setting.warnings) warnOnce(`panel ${pi + 1}: ${w}`);
     const chars: CharPlan[] = [];
+    let lineNo = 0;
     for (const b of beatsOf(panel)) {
       const id = b.who.value;
+      const line = b.text ? lineNo++ : undefined;
       let c = chars.find((x) => x.id === id);
       if (c) {
         if (b.text) c.speaks = true;
+        if (c.firstLine === undefined) c.firstLine = line;
         if (b.items.length) warnOnce(`panel ${pi + 1}: ${id} appears twice; the first line's poses are used`);
         continue;
       }
-      c = { id, poses: [], emotions: [], speaks: !!b.text };
+      c = { id, poses: [], emotions: [], speaks: !!b.text, firstLine: line };
       for (const it of b.items) {
         if (it.kind === 'pose') {
           if (POSES[it.name]) {
@@ -150,7 +159,7 @@ export function planScript(ast: Script): Plan {
           else warnOnce(`panel ${pi + 1}: '${it.channel} ${it.value}' isn't drawn yet (emanata like steam and tears come later); skipped`);
         }
       }
-      const key = `${setting.key}#${id}`;
+      const key = `${setting.room}#${id}`;
       const base = c.poses.find((n) => POSES[n]?.layer === 'base');
       if (base) lastBase.set(key, base);
       else if (!b.items.some((it) => it.kind === 'pose') && lastBase.has(key)) c.poses.unshift(lastBase.get(key)!);

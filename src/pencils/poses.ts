@@ -28,13 +28,29 @@ export interface LimbPose {
    */
   side?: { near: { upper: number; lower: number }; far: { upper: number; lower: number }; farHandFront?: boolean };
   hand?: HandShape;
+  /**
+   * Put the hand somewhere on the body (two-bone IK from the shoulder, in 3D, so it reads in every
+   * view): 'face' (palm over the eyes), 'chin', 'hip' (hand on the hip, elbow out), 'desk'
+   * (forearm level in front, at desk height), 'elbow' (the other arm's elbow, arms folded under a
+   * thinking hand). `pole` is the body-frame direction the elbow bends toward (x mirrored per side).
+   */
+  reach?: { at: 'face' | 'chin' | 'hip' | 'desk' | 'elbow'; pole: [number, number, number] };
+  /** Hindlimb only: the other leg's angles when the legs differ (running). */
+  alt?: { upper?: LimbAngles; lower?: LimbAngles };
 }
 export type LimbChannel = 'forelimb.primary' | 'forelimb.other' | 'hindlimb';
-export type AddChannel = 'spine.lean' | 'spine.side' | 'head.pitch' | 'head.roll' | 'head.drop' | 'shoulders.lift';
+/**
+ * Additive channels. hips.crouch (0..1) bends the knees and drops the hips of a standing figure;
+ * legs.cross (0..1) crosses the other leg in front at the ankle (a casual lean).
+ */
+export type AddChannel = 'spine.lean' | 'spine.side' | 'head.pitch' | 'head.roll' | 'head.drop' | 'shoulders.lift' | 'hips.crouch' | 'legs.cross';
+export const ADD_CHANNELS: readonly AddChannel[] = ['spine.lean', 'spine.side', 'head.pitch', 'head.roll', 'head.drop', 'shoulders.lift', 'hips.crouch', 'legs.cross'];
 
 export interface PoseDef {
   layer: 'base' | 'modifier' | 'gesture';
   support?: 'stand' | 'sit';
+  /** A gesture's natural base when the script names none ('typing' sits). */
+  prefers?: string;
   /** 'forelimb.both' expands to primary and other. */
   limbs?: Partial<Record<LimbChannel | 'forelimb.both', LimbPose>>;
   /** Additive channels (modifiers mostly; gestures may add a shoulder lift). */
@@ -67,7 +83,15 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
   pointing: { layer: 'gesture', limbs: { 'forelimb.primary': { aim: true, hand: 'point' } } },
   'arms raised': {
     layer: 'gesture',
-    limbs: { 'forelimb.both': { screen: { upper: 140, lower: 160 }, hand: 'open' } },
+    limbs: {
+      'forelimb.both': {
+        screen: { upper: 140, lower: 160 },
+        // in profile the arms reach up and forward, elbows below the chin and hands well in front
+        // of the face (cartoon arms are too short to clear the top of the head)
+        side: { near: { upper: 96, lower: 120 }, far: { upper: 104, lower: 128 } },
+        hand: 'open',
+      },
+    },
     add: { 'shoulders.lift': 2 },
   },
   'arms crossed': {
@@ -97,7 +121,46 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
     },
     add: { 'head.roll': 4 },
   },
+  running: {
+    layer: 'base',
+    support: 'stand',
+    limbs: {
+      // primary arm back, other arm forward, opposite the legs; elbows bent
+      'forelimb.primary': { upper: a(-42, 8), lower: a(30, 4), hand: 'fist' },
+      'forelimb.other': { upper: a(48, 6), lower: a(118, -6), hand: 'fist' },
+      // primary-side leg reaches forward; the other kicks up behind
+      hindlimb: { upper: a(46, 3), lower: a(-8, 1), alt: { upper: a(-34, 3), lower: a(-104, 1) } },
+    },
+    add: { 'spine.lean': 13, 'head.pitch': -8 },
+  },
+  crouched: { layer: 'modifier', add: { 'hips.crouch': 1, 'spine.lean': 16, 'head.pitch': -14 } },
+  leaning: { layer: 'modifier', add: { 'spine.side': 9, 'spine.lean': -5, 'head.roll': -5, 'legs.cross': 1 } },
+  facepalm: {
+    layer: 'gesture',
+    limbs: { 'forelimb.primary': { reach: { at: 'face', pole: [0.55, 1, 0.5] }, hand: 'open' } },
+    add: { 'head.pitch': 14, 'head.drop': 2 },
+  },
+  thinking: {
+    layer: 'gesture',
+    limbs: {
+      'forelimb.primary': { reach: { at: 'chin', pole: [0.25, 1, 0.35] }, hand: 'fist' },
+      'forelimb.other': { reach: { at: 'elbow', pole: [0.6, 1, -0.1] }, hand: 'fist' },
+    },
+    add: { 'head.roll': 5, 'head.pitch': -4 },
+  },
+  'hands on hips': {
+    layer: 'gesture',
+    limbs: { 'forelimb.both': { reach: { at: 'hip', pole: [1, -0.15, -0.35] }, hand: 'fist' } },
+    add: { 'shoulders.lift': 1 },
+  },
+  typing: {
+    layer: 'gesture',
+    prefers: 'sitting',
+    limbs: { 'forelimb.both': { reach: { at: 'desk', pole: [0.35, 1, -0.4] }, hand: 'fist' } },
+    add: { 'head.pitch': 8, 'spine.lean': 6 },
+  },
 };
+
 export const POSE_NAMES = Object.keys(POSES);
 
 export interface ResolvedPose {
@@ -118,7 +181,8 @@ export function composePose(names: readonly string[]): ResolvedPose {
   const bases = defs.filter(([, d]) => d.layer === 'base');
   if (bases.length > 1)
     throw new Error(`Poses "${bases.map(([n]) => n).join('" and "')}" are both base poses; use exactly one (e.g. "sitting, pointing").`);
-  const base = bases[0]?.[1] ?? POSES.standing!;
+  const preferred = defs.map(([, d]) => d.prefers).find((p) => p !== undefined);
+  const base = bases[0]?.[1] ?? POSES[preferred ?? 'standing'] ?? POSES.standing!;
   const limbs = {} as Record<LimbChannel, LimbPose>;
   const expand = (src: PoseDef['limbs'], into: (ch: LimbChannel, lp: LimbPose) => void) => {
     for (const [ch, lp] of Object.entries(src ?? {}) as [LimbChannel | 'forelimb.both', LimbPose][]) {
@@ -129,7 +193,7 @@ export function composePose(names: readonly string[]): ResolvedPose {
     }
   };
   expand(base.limbs, (ch, lp) => (limbs[ch] = { ...lp }));
-  const add: Record<AddChannel, number> = { 'spine.lean': 0, 'spine.side': 0, 'head.pitch': 0, 'head.roll': 0, 'head.drop': 0, 'shoulders.lift': 0 };
+  const add = Object.fromEntries(ADD_CHANNELS.map((k) => [k, 0])) as Record<AddChannel, number>;
   const owner: Partial<Record<LimbChannel, string>> = {};
   // gestures in a canonical (sorted) order; conflicts are errors, so the order can't matter
   const rest = defs.filter(([, d]) => d.layer !== 'base').sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
@@ -143,7 +207,18 @@ export function composePose(names: readonly string[]): ResolvedPose {
       limbs[ch] = { ...lp };
     });
   }
+  add['hips.crouch'] = Math.min(1, add['hips.crouch']);
+  add['legs.cross'] = Math.min(1, add['legs.cross']);
   return { support: base.support ?? 'stand', limbs, add, names: defs.map(([n]) => n) };
+}
+
+/** Whether a pose list sits (a sitting base, or a gesture that prefers sitting with no base given). */
+export function poseSupport(names: readonly string[]): 'stand' | 'sit' {
+  try {
+    return composePose(names).support;
+  } catch {
+    return names.includes('sitting') ? 'sit' : 'stand';
+  }
 }
 
 /** Bone direction (unit, body frame) for a limb on side sx (+1 = +x side). */

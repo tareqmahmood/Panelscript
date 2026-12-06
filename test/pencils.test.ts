@@ -192,3 +192,168 @@ test('arms crossed in profile: the far hand stays in front of the back', () => {
       }
     }
 });
+
+// ---- milestone 4: expressions, poses, parts, cast
+
+import { CAST, PARTS, POSES, specFromShorthand } from '../src/pencils/index.ts';
+
+const NEW_POSES = [['running'], ['standing', 'crouched'], ['standing', 'leaning'], ['facepalm'], ['typing'], ['thinking'], ['hands on hips']];
+const bbox = (pts: [number, number][]) => {
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+};
+
+test('new poses build in all 8 views and with a head turn, compose with emotions, and mirror', () => {
+  for (const poses of NEW_POSES) {
+    for (const view of VIEW_NAMES)
+      for (const headYaw of [0, 40]) {
+        const b = buildCharacter(REX, { poses, view, headYaw, emotions: [['horrified', 0.7], ['worried', 0.3]] });
+        for (const p of b.prims) for (const q of p.pts) assert.ok(Number.isFinite(q[0]) && Number.isFinite(q[1]), `${poses} ${view} ${p.id}`);
+      }
+    const a = buildCharacter(MIA, { poses, view: 'facing right', emotions: [['sad', 1]] });
+    const m = buildCharacter(MIA, { poses, view: 'facing left', emotions: [['sad', 1]] });
+    a.prims.forEach((p, i) => assert.ok(Math.abs(p.pts[0]![0] + m.prims[i]!.pts[0]![0]) < 1e-6, `${poses} mirror ${p.id}`));
+  }
+});
+
+test('reach gestures put the hand where they say', () => {
+  for (const view of ['front', 'facing right', 'profile right'] as const) {
+    const fp = buildCharacter(MIA, { poses: ['facepalm'], view });
+    const hand = fp.prims.find((p) => /\.hand\.[LR]$/.test(p.id!) && bbox(p.pts as [number, number][]).y0 < fp.anchors.head.cy)!;
+    assert.ok(hand, `${view}: a hand at the face`);
+    const hb = bbox(hand.pts as [number, number][]);
+    assert.ok(Math.abs((hb.y0 + hb.y1) / 2 - fp.anchors.head.cy) < fp.anchors.head.r * 0.8, `${view}: hand at eye height`);
+    // drawn over the head, not hidden behind it
+    const ids = fp.prims.map((p) => p.id);
+    assert.ok(ids.indexOf(hand.id) > ids.indexOf('mia.head'), `${view}: hand over the head`);
+  }
+  const hips = buildCharacter(REX, { poses: ['hands on hips'], view: 'front' });
+  const torso = bbox(hips.prims.find((p) => p.id === 'rex.torso')!.pts as [number, number][]);
+  for (const h of hips.prims.filter((p) => /\.hand\.[LR]$/.test(p.id!))) {
+    const b = bbox(h.pts as [number, number][]);
+    assert.ok(b.y1 > torso.y1 - 25 && b.y0 < torso.y1, 'hands at the hips');
+  }
+  // typing sits when no base is given
+  assert.equal(composePose(['typing']).support, 'sit');
+  assert.equal(composePose(['standing', 'typing']).support, 'stand');
+  // crouching lowers the head
+  assert.ok(buildCharacter(MIA, { poses: ['standing', 'crouched'] }).anchors.head.cy > buildCharacter(MIA, {}).anchors.head.cy + 10);
+  for (const n of ['running', 'crouched', 'leaning', 'facepalm', 'typing', 'thinking', 'hands on hips']) assert.ok(POSES[n], n);
+});
+
+test('arms raised in profile stay clear of the chin', () => {
+  for (const spec of [MIA, REX, CAST.kenji!, CAST.sam!]) {
+    const b = buildCharacter(spec, { poses: ['arms raised'], view: 'profile right' });
+    const head = b.prims.find((q) => q.id === `${spec.id}.head`)!.pts;
+    const { cx } = b.anchors.head;
+    const inside = (x: number, y: number) => {
+      let c = false;
+      for (let i = 0, j = head.length - 1; i < head.length; j = i++) {
+        const [xi, yi] = head[i]!;
+        const [xj, yj] = head[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    for (const p of b.prims.filter((q) => /\.(arm|hand)\.[LR]$/.test(q.id!)))
+      for (const [x, y] of p.pts) {
+        // nothing of the arm inside the face half of the head outline (chin, mouth, nose)
+        assert.ok(!(x > cx && inside(x, y)), `${spec.id}: ${p.id} at ${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+  }
+});
+
+test('expressions are distinct, and horrified is unmistakable', () => {
+  const sig = ['annoyed', 'worried', 'surprised', 'smug', 'horrified', 'scared', 'sad', 'embarrassed', 'curious'];
+  for (let i = 0; i < sig.length; i++)
+    for (let j = i + 1; j < sig.length; j++) {
+      const a = EMOTIONS[sig[i]!]!;
+      const b = EMOTIONS[sig[j]!]!;
+      const d = Math.hypot(...(Object.keys(a) as (keyof typeof a)[]).map((k) => a[k] - b[k]));
+      assert.ok(d > 0.6, `${sig[i]} vs ${sig[j]}: ${d.toFixed(2)}`);
+    }
+  const area = (id: string, o: BuildOptions) => {
+    const p = buildCharacter(MIA, o).prims.find((q) => q.id === id)!;
+    const b = bbox(p.pts as [number, number][]);
+    return (b.x1 - b.x0) * (b.y1 - b.y0);
+  };
+  const h: BuildOptions = { view: 'front', emotions: [['horrified', 1]] };
+  const s: BuildOptions = { view: 'front', emotions: [['surprised', 1]] };
+  assert.ok(area('mia.face.pupil.L', h) < area('mia.face.pupil.L', s) * 0.8, 'tiny pupils');
+  assert.ok(area('mia.face.eye.L', h) > area('mia.face.eye.L', s), 'wider eyes');
+  assert.ok(area('mia.face.mouth', h) > area('mia.face.mouth', s), 'bigger mouth');
+  const ids = buildCharacter(REX, { ...h, poses: ['sitting', 'slumped'], emotions: [['horrified', 0.7], ['worried', 0.3]] }).prims.map((p) => p.id);
+  assert.ok(ids.includes('rex.face.sweat.0') && ids.includes('rex.face.crease'), 'sweat and a worry crease at 0.7 / 0.3');
+  // annoyed gets furrow lines between the brows
+  assert.ok(buildCharacter(MIA, { view: 'front', emotions: [['annoyed', 1]] }).prims.some((p) => p.id === 'mia.face.furrow.L'));
+});
+
+test("a moustache never covers the open mouth (front and profile)", () => {
+  for (const spec of [REX, CAST.diego!])
+    for (const view of ['front', 'facing right', 'profile right'] as const)
+      for (const emo of ['horrified', 'surprised', 'joyful']) {
+        const b = buildCharacter(spec, { view, emotions: [[emo, 1]] });
+        const mouth = b.prims.find((p) => p.id === `${spec.id}.face.mouth`)!;
+        const mo = b.prims.find((p) => /mustache|moustache/.test(p.id!))!;
+        const top = bbox(mouth.pts as [number, number][]).y0;
+        // the moustache's lowest point sits at or above the middle of the mouth
+        const ys = mo.pts.map((q) => q[1]);
+        assert.ok(Math.max(...ys) < top + 0.5 * (bbox(mouth.pts as [number, number][]).y1 - top), `${spec.id} ${view} ${emo}`);
+      }
+});
+
+test('every part draws in all 8 views; coverings hide what they cover', () => {
+  for (const kind of Object.keys(PARTS))
+    for (const view of VIEW_NAMES) {
+      const spec: CharacterSpec = { id: 't', colors: { skin: 'skin-tan' }, parts: [{ kind }] };
+      const b = buildCharacter(spec, { view, poses: ['sitting'] });
+      assert.ok(b.prims.length > 10, `${kind} ${view}`);
+    }
+  const hij = buildCharacter({ id: 'n', colors: {}, parts: [{ kind: 'hair.long' }, { kind: 'hijab' }] }, { view: 'facing right' }).prims.map((p) => p.id!);
+  assert.ok(hij.includes('n.hijab') && hij.includes('n.hijab.drape'));
+  assert.ok(!hij.some((id) => id.startsWith('n.hair') || id.startsWith('n.ear')), 'no hair or ears under a hijab');
+  // long hair hangs behind the body from the front and over the back from behind
+  const front = buildCharacter(CAST.amara!, { view: 'front' }).prims.map((p) => p.id);
+  assert.ok(front.indexOf('amara.hair.long') < front.indexOf('amara.torso'));
+  const back = buildCharacter(CAST.amara!, { view: 'back' }).prims.map((p) => p.id);
+  assert.ok(back.indexOf('amara.hair.long') > back.indexOf('amara.torso'));
+  // short sleeves show skin; skirts and dresses show legs
+  const sam = buildCharacter(CAST.sam!, {}).prims;
+  assert.equal(sam.find((p) => p.id === 'sam.arm.L')!.role, 'skin-light');
+  assert.ok(sam.some((p) => p.id === 'sam.sleeve.L'));
+  assert.equal(buildCharacter(CAST.amara!, {}).prims.find((p) => p.id === 'amara.leg.L')!.role, 'skin-deep');
+});
+
+test('the cast: everyone builds in every view; deep tones get catchlights and tinted ears', () => {
+  for (const [id, spec] of Object.entries(CAST))
+    for (const view of VIEW_NAMES) assert.ok(buildCharacter(spec, { view }).prims.every((p) => p.id!.startsWith(`${id}.`)));
+  assert.ok(Object.keys(CAST).length >= 8);
+  const amara = buildCharacter(CAST.amara!, { view: 'front' }).prims;
+  assert.ok(amara.some((p) => p.id === 'amara.face.eye.L.light'));
+  assert.ok(!buildCharacter(MIA, { view: 'front' }).prims.some((p) => p.id?.endsWith('.light')));
+  const grace = buildCharacter(CAST.grace!, { view: 'facing right' }).prims;
+  assert.ok(grace.filter((p) => /^grace\.ear\.[LR]$/.test(p.id!)).every((p) => p.role === 'skin-deep'));
+});
+
+test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
+  const r = specFromShorthand('ana', [['deep', 'skin'], ['long', 'wavy', 'black', 'hair'], ['red', 'skirt'], ['cardigan'], ['tall'], ['plus-size']]);
+  assert.equal(r.kind, 'human');
+  if (r.kind !== 'human') return;
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.spec.colors.skin, 'skin-deep');
+  assert.equal(r.spec.colors.hair, 'dark');
+  assert.deepEqual(r.spec.parts!.map((p) => p.kind), ['hair.wavy', 'skirt', 'cardigan']);
+  assert.equal(r.spec.colors.bottom, 'red');
+  assert.ok(typeof r.spec.build === 'object' && r.spec.build.base === 'tall' && r.spec.build.belly === 1);
+  const o = specFromShorthand('oma', [['short'], ['elderly'], ['bun'], ['olive', 'skin'], ['navy', 'hijab']]);
+  if (o.kind === 'human') {
+    assert.equal(o.spec.colors.hair, 'white', 'elderly goes grey by default');
+    assert.ok(typeof o.spec.build === 'object' && (o.spec.build.stoop ?? 0) > 0);
+    assert.deepEqual(o.spec.parts!.find((p) => p.kind === 'hijab')!.params, { color: 'navy' });
+  }
+  for (const words of [['afro'], ['coily', 'puffs'], ['box', 'braids'], ['locs'], ['fade'], ['buzz', 'cut'], ['pixie'], ['curly', 'bob'], ['bob'], ['ponytail'], ['balding'], ['turban'], ['headwrap'], ['beanie'], ['headphones'], ['blazer'], ['t-shirt'], ['dress'], ['tie'], ['slim'], ['broad']]) {
+    const x = specFromShorthand('x', [words]);
+    assert.deepEqual(x.warnings, [], words.join(' '));
+  }
+});

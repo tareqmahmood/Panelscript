@@ -8,7 +8,7 @@ import { composePose, dirOf } from './poses.ts';
 import type { LimbPose } from './poses.ts';
 import { humanRig, proportionsOf, restOf, boneLength } from './rig.ts';
 import { HEAD_YAW_LIMIT, lookYaw, resolveYaw } from './views.ts';
-import { D2R, clamp, ellipsoidOutline, project, smoothstep, vadd, vnorm, vscale, wrap180 } from './space.ts';
+import { D2R, clamp, ellipsoidOutline, project, smoothstep, vadd, vnorm, vscale, vsub, wrap180 } from './space.ts';
 import { headOutline, makeHead } from './head.ts';
 import { face } from './face.ts';
 import { BAND, maker, sortItems } from './items.ts';
@@ -16,6 +16,9 @@ import type { Item } from './items.ts';
 import { PARTS, ears } from './parts.ts';
 import type { HeadPiece } from './parts.ts';
 import { unknown } from './vocab.ts';
+
+/** Skin tones dark enough that ink eye dots need a catchlight to stay legible. */
+export const DARK_SKIN: ReadonlySet<string> = new Set(['skin-brown', 'skin-deep']);
 
 const DEFAULT_COLORS: Record<ColorRole, string> = { skin: 'skin', hair: 'brown', top: 'teal', bottom: 'navy', shoes: 'dark', accent: 'mustard' };
 
@@ -36,6 +39,25 @@ function limbShape(pts: Pt[], w: number): Pt[] {
 }
 
 const mirrorPt = (p: Pt): Pt => [-p[0], p[1]];
+
+/**
+ * Two-bone IK: elbow and wrist for a shoulder reaching toward `target`, with the elbow bending
+ * toward `pole`. Out-of-reach targets are approached along the line (arm nearly straight).
+ */
+export function ik(sh: Vec3, target: Vec3, a: number, b: number, pole: Vec3): [Vec3, Vec3] {
+  const d = vsub(target, sh);
+  const L = Math.hypot(d[0], d[1], d[2]) || 1;
+  const u = vscale(d, 1 / L);
+  const Lc = clamp(L, Math.abs(a - b) + 0.5, (a + b) * 0.995);
+  const x = (a * a - b * b + Lc * Lc) / (2 * Lc);
+  const y = Math.sqrt(Math.max(0, a * a - x * x));
+  const pd = pole[0] * u[0] + pole[1] * u[1] + pole[2] * u[2];
+  let perp = vsub(pole, vscale(u, pd));
+  if (Math.hypot(perp[0], perp[1], perp[2]) < 1e-6) perp = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
+  perp = vnorm(perp);
+  const el = vadd(vadd(sh, u, x), perp, y);
+  return [el, vadd(sh, u, Lc)];
+}
 
 export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): BuiltCharacter {
   for (const part of spec.parts ?? []) if (!PARTS[part.kind]) unknown('part', part.kind, Object.keys(PARTS));
@@ -86,7 +108,13 @@ function buildCanonical(
   const items: Item[] = [];
   const proj = (p: Vec3) => project(p, yaw);
   const add = pose.add;
-  const partDefs = (spec.parts ?? []).map((p) => ({ spec: p, def: PARTS[p.kind]! }));
+  const allParts = (spec.parts ?? []).map((p) => ({ spec: p, def: PARTS[p.kind]! }));
+  // a head covering hides the hair under it (and a hijab the ears)
+  const hideHair = allParts.some((p) => p.def.hides?.hair);
+  const hideEars = allParts.some((p) => p.def.hides?.ears);
+  const partDefs = hideHair ? allParts.filter((p) => !p.spec.kind.startsWith('hair.')) : allParts;
+  const shortSleeves = partDefs.some((p) => p.def.sleeves === 'short');
+  const bareLegs = partDefs.some((p) => p.def.bareLegs);
 
   // ---- support: legs and pelvis
   const legs: Record<'L' | 'R', { hip: Vec3; knee: Vec3; ankle: Vec3 }> = {} as never;
@@ -98,11 +126,25 @@ function buildCanonical(
     const seat = opts.seatY !== undefined ? -Math.abs(opts.seatY) : -(P.footH + shin + 6);
     pelvis = [0, seat - legW * 0.4, 0];
   } else pelvis = [0, 0, 0];
+  const legPrimary = (spec.handed ?? 'R') === 'L' ? 1 : -1;
+  const crouch = pose.support === 'stand' ? add['hips.crouch'] : 0;
+  const cross = pose.support === 'stand' ? add['legs.cross'] : 0;
   for (const side of ['L', 'R'] as const) {
     const sx = side === 'L' ? 1 : -1;
     const hip = vadd(pelvis, restOf(rig, `hip.${side}`));
-    let up = hl.upper ?? { swing: 0, spread: 4 };
-    let lo = hl.lower ?? { swing: 0, spread: 0 };
+    const other = sx !== legPrimary;
+    let up = (other ? hl.alt?.upper : undefined) ?? hl.upper ?? { swing: 0, spread: 4 };
+    let lo = (other ? hl.alt?.lower : undefined) ?? hl.lower ?? { swing: 0, spread: 0 };
+    if (crouch > 0) {
+      // knees forward and apart, shins back: the hips drop and the feet stay under them
+      up = { swing: up.swing + 78 * crouch, spread: up.spread + 9 * crouch };
+      lo = { swing: lo.swing - 62 * crouch, spread: lo.spread + 2 * crouch };
+    }
+    if (cross > 0 && other) {
+      // the other leg crosses in front of the standing one at the ankle
+      up = { swing: up.swing + 8 * cross, spread: up.spread - 9 * cross };
+      lo = { swing: lo.swing + 2 * cross, spread: lo.spread - 15 * cross };
+    }
     if (pose.support === 'sit') {
       // thighs rest on the seat; feet reach the floor if they can, otherwise they dangle
       const groundY = -P.footH;
@@ -125,13 +167,15 @@ function buildCanonical(
   }
 
   // ---- spine, neck, head
-  const lean = add['spine.lean'] * D2R;
+  const stoop = P.stoop ?? 0;
+  const lean = (add['spine.lean'] + stoop) * D2R;
   const tilt = add['spine.side'] * D2R;
   const up = vnorm([Math.sin(tilt), -Math.cos(lean) * Math.cos(tilt), Math.sin(lean)]);
   const torsoLen = boneLength(rig, 'neck') * (1 - 0.006 * add['spine.lean']);
   const neck = vadd(pelvis, up, torsoLen);
   const ry = P.headR * P.headAspect;
-  const pitch = add['head.pitch'];
+  // a stooped back keeps the face level: the head pitches back by most of the stoop
+  const pitch = add['head.pitch'] - stoop * 0.8;
   const headC = vadd(neck, up, P.neck + ry * 0.92 - add['head.drop'] - add['shoulders.lift'] * 0.5);
   const headC2: Vec3 = [headC[0], headC[1], headC[2] + Math.sin(pitch * D2R) * ry * 0.4];
   const headScr = proj(headC2).p;
@@ -150,6 +194,27 @@ function buildCanonical(
   }
   const c = Math.cos(yaw * D2R);
   const sn = Math.sin(yaw * D2R);
+  // a hand on the face or chin uses the arm nearer the viewer, so it isn't hidden behind the head
+  const faceReach = (lp?: LimbPose) => lp?.reach?.at === 'face' || lp?.reach?.at === 'chin';
+  if (faceReach(pose.limbs['forelimb.primary']) && Math.abs(sn) > 0.3) primary = proj(shoulderOf(1)).d > proj(shoulderOf(-1)).d ? 1 : -1;
+  // IK targets (body frame) for `reach` gestures
+  const ry0 = P.headR * P.headAspect;
+  const reachTarget = (at: NonNullable<LimbPose['reach']>['at'], sx: number, sh: Vec3): Vec3 => {
+    const hr = P.headR;
+    switch (at) {
+      case 'face':
+        return vadd(headC2, [sx * 0.08 * hr, 0.3 * ry0, 1.02 * hr]);
+      case 'chin':
+        return vadd(headC2, [sx * 0.12 * hr, 0.98 * ry0, 0.5 * hr]);
+      case 'hip':
+        return vadd(pelvis, [sx * (P.hip + 3.5), -7, 1]);
+      case 'desk':
+        return vadd(sh, [-sx * 0.28 * fore, upper * 0.88, upper * 0.42 + fore * 0.92]);
+      case 'elbow':
+        return elbows[-sx] ? vadd(elbows[-sx]!, [sx * 1.5, 3.5, 3]) : vadd(sh, [-sx * S, upper, fore * 0.6]);
+    }
+  };
+  const elbows: Record<number, Vec3 | undefined> = {};
   const camToBody = (u: Pt): Vec3 => [u[0] * c, u[1], u[0] * sn];
   const upper = boneLength(rig, 'elbow.L');
   const fore = boneLength(rig, 'wrist.L');
@@ -166,13 +231,19 @@ function buildCanonical(
     const deg = deg0 > 90 ? 90 + (deg0 - 90) * flat : deg0;
     return [o * Math.sin(deg * D2R), Math.cos(deg * D2R)];
   };
-  for (const sx of [1, -1]) {
-    const side = sx > 0 ? 'L' : 'R';
+  // the primary arm first, so the other arm can reach for its elbow; drawn in a fixed order below
+  const chains: Record<number, { dU: Vec3; dF: Vec3; lp: LimbPose }> = {};
+  for (const sx of [primary, -primary]) {
     const lp: LimbPose = (sx === primary ? pose.limbs['forelimb.primary'] : pose.limbs['forelimb.other']) ?? {};
     const sh = shoulderOf(sx);
     let dU: Vec3;
     let dF: Vec3;
-    if (lp.aim) {
+    if (lp.reach) {
+      const pole: Vec3 = [sx * lp.reach.pole[0], lp.reach.pole[1], lp.reach.pole[2]];
+      const [el, wr] = ik(sh, reachTarget(lp.reach.at, sx, sh), upper, fore, pole);
+      dU = vnorm(vsub(el, sh));
+      dF = vnorm(vsub(wr, el));
+    } else if (lp.aim) {
       const s2 = proj(sh).p;
       let u: Pt;
       if (target) {
@@ -203,16 +274,29 @@ function buildCanonical(
       dU = mix(dU, camToBody(rv(sa.upper)));
       dF = mix(dF, camToBody(rv(sa.lower)));
     }
-    const handOver = !!(lp.side?.farHandFront && wS > 0.5 && proj(sh).d < proj(shoulderOf(-sx)).d);
+    elbows[sx] = vadd(sh, dU, upper);
+    chains[sx] = { dU, dF, lp };
+  }
+  for (const sx of [1, -1]) {
+    const side = sx > 0 ? 'L' : 'R';
+    const { dU, dF, lp } = chains[sx]!;
+    const sh = shoulderOf(sx);
+    const handOver = !!(lp.side?.farHandFront && smoothstep(0.8, 0.98, sn) > 0.5 && proj(sh).d < proj(shoulderOf(-sx)).d);
     const el = vadd(sh, dU, upper);
     const wr = vadd(el, dF, fore);
     const arm = [sh, el, wr].map(proj);
     const meanD = arm.reduce((s, q) => s + q.d, 0) / 3;
     const depth = meanD > -0.35 * D ? 100 + meanD : -50 + meanD;
     // a raised arm on the near side passes in front of the head
-    const band = meanD > 0.3 * P.headR && wr[1] < neck[1] ? BAND.front : BAND.body;
+    const overFace = faceReach(lp) && arm[2]!.d > proj(headC2).d;
+    const band = overFace || (meanD > 0.3 * P.headR && wr[1] < neck[1]) ? BAND.front : BAND.body;
     const role = color('top');
-    items.push({ prim: mk('shape', limbShape(arm.map((q) => q.p), limbW), `arm.${side}`, { role, shade: true }), band, depth });
+    if (shortSleeves) {
+      // bare arm, with a short sleeve over the shoulder and the top of the upper arm
+      items.push({ prim: mk('shape', limbShape(arm.map((q) => q.p), limbW * 0.92), `arm.${side}`, { role: color('skin') }), band, depth });
+      const sl = [sh, vadd(sh, dU, upper * 0.5)].map((v) => proj(v).p);
+      items.push({ prim: mk('shape', limbShape(sl, limbW * 1.18), `sleeve.${side}`, { role, shade: true }), band, depth: depth + 0.005 });
+    } else items.push({ prim: mk('shape', limbShape(arm.map((q) => q.p), limbW), `arm.${side}`, { role, shade: true }), band, depth });
     const hand = lp.hand ?? 'fist';
     const k = limbW / 8.5;
     if (hand === 'point') {
@@ -238,7 +322,8 @@ function buildCanonical(
     const rel = (pr[1]!.d + pr[2]!.d) / 2 - pr[0]!.d;
     const meanD = (pr[0]!.d + pr[1]!.d + pr[2]!.d) / 3;
     const depth = rel > 0.4 * thigh ? 50 + meanD : -100 + meanD;
-    items.push({ prim: mk('shape', limbShape(pr.map((q) => q.p), legW), `leg.${side}`, { role: color('bottom'), shade: true }), band: BAND.body, depth });
+    const legRole = bareLegs ? color('skin') : color('bottom');
+    items.push({ prim: mk('shape', limbShape(pr.map((q) => q.p), bareLegs ? legW * 0.85 : legW), `leg.${side}`, { role: legRole, shade: !bareLegs }), band: BAND.body, depth });
     const shoe = ellipsoidOutline(vadd(ankle, [sx * 2, legW * 0.25, legW * 0.38]), [legW * 0.72, legW * 0.45, legW * 0.98], yaw);
     items.push({ prim: mk('shape', shoe.pts, `shoe.${side}`, { role: color('shoes') }), band: BAND.body, depth: depth + 0.01 });
   }
@@ -258,18 +343,19 @@ function buildCanonical(
   const at = (o: Pt, k: number, j: number): Pt => [o[0] + pdx[0] * k + td[0] * j, o[1] + pdx[1] * k + td[1] * j];
   // in profile, a chest curve on the facing side and a slight back curve (shoulder blades, waist)
   const pf = sn * sn;
+  const belly = P.belly ?? 0;
   const mid = (f: number): Pt => [nk[0] + (hp2[0] - nk[0]) * f, nk[1] + (hp2[1] - nk[1]) * f];
   const wAt = (f: number) => wT + (wH - wT) * f;
   const torso: Pt[] = [
     at(nk, -wT, -3),
     at(nk, wT, -3),
     at(mid(0.32), wAt(0.32) + 3 * pf, 0),
-    at(mid(0.7), wAt(0.7) - 0.5 * pf, 0),
+    at(mid(0.7), wAt(0.7) - 0.5 * pf + belly * (5 * Math.abs(c) + 9 * pf), 0),
     at(hp2, wH - 1, 4),
     at(hp2, wH, -ext),
     at(hp2, -wH, -ext),
     at(hp2, -wH + 1, 4),
-    at(mid(0.62), -wAt(0.62) + 1.2 * pf, 0),
+    at(mid(0.62), -wAt(0.62) + 1.2 * pf - belly * 5 * Math.abs(c), 0),
     at(mid(0.22), -wAt(0.22) - 1.6 * pf, 0),
   ];
   items.push({ prim: mk('shape', torso, 'torso', { role: color('top'), shade: true }), band: BAND.body, depth: 0 });
@@ -280,7 +366,10 @@ function buildCanonical(
   for (const { spec: ps, def } of partDefs) {
     if (def.body)
       items.push(
-        ...def.body({ yaw, mk, color: (r) => color(r), neck, up, shoulder: S, depth: D, neckW: P.neckW, torso: torsoLen }),
+        ...def.body({
+          yaw, mk, color: (r) => color(r), part: ps, P, pelvis, legs, support: pose.support, head: headC2,
+          neck, up, shoulder: S, depth: D, neckW: P.neckW, torso: torsoLen,
+        }),
       );
     void ps;
   }
@@ -298,13 +387,15 @@ function buildCanonical(
     gaze = [dx / l, (dy / l) * 0.6];
   }
   const pieces: HeadPiece[] = [{ prim: mk('shape', headOutline(h), 'head', { role: color('skin') }), rank: 0 }];
-  const fo = face(h, params, opts.eyes ?? 'dot', mk, gaze);
+  const fo = face(h, params, opts.eyes ?? 'dot', mk, gaze, { skin: color('skin'), dark: DARK_SKIN.has(color('skin')) });
   pieces.push(...fo.pieces);
-  if ((spec.face?.ears ?? 'round') !== 'none') pieces.push(...ears(h, mk));
+  if ((spec.face?.ears ?? 'round') !== 'none' && !hideEars) pieces.push(...ears(h, mk, color('skin')));
   for (const { spec: ps, def } of partDefs)
-    if (def.head) pieces.push(...def.head({ h, mk, color: (r) => color(r), part: ps }));
-  for (const p of pieces)
-    items.push({ prim: p.prim, band: BAND.head, depth: p.behind ? -50 + ((p.depth ?? -h.r) / h.r) * 10 : p.rank });
+    if (def.head) pieces.push(...def.head({ h, mk, color: (r) => color(r), part: ps, face: params }));
+  for (const p of pieces) {
+    if (p.back) items.push({ prim: p.prim, band: BAND.back, depth: (p.depth ?? 0) / h.r });
+    else items.push({ prim: p.prim, band: BAND.head, depth: p.behind ? -50 + ((p.depth ?? -h.r) / h.r) * 10 : p.rank });
+  }
 
   const prims = sortItems(items);
   let top = Infinity;

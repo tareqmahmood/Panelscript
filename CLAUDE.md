@@ -47,12 +47,14 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
 ## Status
 - M1 done: default style hybrid; styles are a library. Study in `studies/` (Python, throwaway).
 - M2 done: Inker + 5 styles (`src/inker`), rig/views/faces/hair (`src/pencils`). Proof sheet:
-  `node scripts/dev/turnaround-inked.ts [style]`. Known nits: Rex's moustache hides open mouth in profile,
-  arms raised in profile passes near chin.
+  `node scripts/dev/turnaround-inked.ts [style]`.
 - M3 done: parser (`src/script`), Letterer (`src/letterer`, Comic Neue OFL as paths), scene/camera
   (`src/pencils/scene`), renderer (`src/render`, `renderScript`). `npm run render` -> out/examples/.
-  Open: balloons don't avoid props (render should pass `avoid` boxes); style validation errors surface
-  only at render, not in the parser; running pose, moustache/cap parts not drawn yet.
+- M4 done: interiors keep set pieces in close-ups, time of day indoors, new settings (cafe, server room,
+  classroom, bedroom...), speakers staged in reading order, balloons avoid lamps and bodies; 15 poses,
+  13 emotions, parser checks style values; diverse cast (11 built-ins, 6 skin tones, hair/coverings/
+  clothes, `docs/cast.md`). Scripts may override built-in poses/emotions (warning).
+  Open: hair takes the spot colour (pink locs); fade/white puff read as hats; snapshot tests missing.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker

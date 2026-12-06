@@ -1,7 +1,7 @@
 import type { Pt } from '../core/geom.ts';
 import { len, norm, sub } from '../core/geom.ts';
 import type { Body, Box, TailGeom } from './shapes.ts';
-import { bodiesOverlap, bodyNorm, boxIntrusion, radiusAt } from './shapes.ts';
+import { bodiesOverlap, bodyNorm, boxIntrusion, envelopeSamples, radiusAt } from './shapes.ts';
 import type { TextLayout } from './text.ts';
 import type { BalloonKind, BalloonRequest, Speaker } from './types.ts';
 
@@ -95,6 +95,9 @@ export function headOf(sp: Speaker, size: number): Head {
   return { cx, cy: top + ry, rx, ry };
 }
 
+/** The torso and legs under a head, roughly: from the chin to the panel bottom. */
+export const bodyBox = (h: Head, H: number): Box => ({ x: h.cx - h.rx * 1.5, y: h.cy + h.ry * 0.9, w: h.rx * 3, h: Math.max(0, H - (h.cy + h.ry * 0.9)) });
+
 const inHead = (h: Head, p: Pt, m = 0): boolean => ((p[0] - h.cx) / (h.rx + m)) ** 2 + ((p[1] - h.cy) / (h.ry + m)) ** 2 < 1;
 
 /** Distance from p (inside the head ellipse inflated by m) along -d until it leaves it; 0 if outside. */
@@ -181,6 +184,16 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
       if (h.solid) hard += 0.5 + hits * 0.1;
       else soft += 12 * hits;
     }
+  }
+  // Bodies are soft obstacles: a balloon on someone's torso hides the acting, and on another
+  // character's torso its tail reads as theirs. (Close-ups, where bodies fill the panel, skip this.)
+  const env28 = envelopeSamples(body, 20);
+  for (const h of env.heads) {
+    if (!h.solid) continue;
+    const bb = bodyBox(h.head, env.H);
+    let hits = inBox([cx, cy], bb) ? 3 : 0;
+    for (const q of env28) if (inBox(q, bb)) hits++;
+    if (hits) soft += (it.speaker && it.speaker.id === h.id ? 2.5 : 7) * hits;
   }
   let tail: (TailGeom & { L: number; target: Pt; headExit: number }) | null = null;
   const sp = it.speaker;

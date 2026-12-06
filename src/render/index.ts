@@ -174,7 +174,7 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
     } else requests.push({ kind: b.kind, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } });
   }
   const speakers: Record<string, Speaker> = {};
-  const avoid: Box[] = [];
+  const avoid: Box[] = [...st.avoid];
   const wideish = panel.shot.size === 'wide' || panel.shot.size === 'medium';
   for (const c of st.characters) {
     const a = c.anchors;

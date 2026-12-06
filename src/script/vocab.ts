@@ -19,18 +19,17 @@ export const SHOT_ANGLES: readonly ShotAngle[] = ['low angle', 'high angle'];
 
 export const BUILTIN_POSES: readonly string[] = POSE_NAMES;
 export const PLANNED_POSES: Readonly<Record<string, PoseLayer>> = {
-  running: 'base', walking: 'base', lying: 'base', hovering: 'base', kneeling: 'base',
-  crouched: 'modifier', leaning: 'modifier',
+  walking: 'base', lying: 'base', hovering: 'base', kneeling: 'base',
 };
 export const BUILTIN_EMOTIONS: readonly string[] = EMOTION_NAMES;
-export const PLANNED_EMOTIONS: readonly string[] = ['wistful', 'scared', 'curious', 'embarrassed', 'angry', 'sad', 'confused'];
+export const PLANNED_EMOTIONS: readonly string[] = ['wistful', 'angry', 'confused'];
 
 export const VIEWS: readonly string[] = VIEW_NAMES;
 export const VIEW_ALIASES: Readonly<Record<string, string>> = { 'back view': 'back' };
 export const LOOK_DIRECTIONS = ['left', 'right', 'front', 'up', 'down'] as const;
 
 /** Face parameters an emotion block or a raw item may set, plus emanata (doc section 4). */
-export const FACE_CHANNELS: readonly string[] = [...Object.keys(EMOTIONS.neutral ?? {}), 'tears', 'sweat', 'steam', 'sparkle'];
+export const FACE_CHANNELS: readonly string[] = [...new Set([...Object.keys(EMOTIONS.neutral ?? {}), 'tears', 'sweat', 'steam', 'sparkle'])];
 export const EMOTION_KEYS: readonly string[] = ['mix', ...FACE_CHANNELS];
 
 /** Words that belong before the colon (`mia whispers: "..."`), not in the parenthetical. */

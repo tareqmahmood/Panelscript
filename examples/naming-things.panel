@@ -1,0 +1,18 @@
+title: Naming Things
+
+character noor: average, hijab, palette navy
+character kenji: average, short black hair, blazer, palette denim
+
+panel medium: office, morning
+  kenji (standing, neutral)
+  noor (sitting, smug): "Coffee in five. Just naming a variable."
+
+panel medium: office, dusk
+  kenji (standing, worried): "Still?"
+  noor (sitting, slumped, tired): "Not 'data'. Not 'info'..."
+
+panel medium: office, night
+  kenji (standing, tired): "Noor, it's midnight."
+  noor (sitting, arms raised, joyful): "Got it!"
+
+panel close-up: noor (smug): "data2."

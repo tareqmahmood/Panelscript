@@ -1,0 +1,14 @@
+title: One-on-One
+
+character diego: average, skin tan, short dark hair, palette denim
+character sam: tall, skin brown, locs, palette mustard
+
+panel wide: office
+  diego (sitting, arms raised, joyful): "I gave the AI agent my terminal!"
+  sam (standing, worried): "And?"
+
+panel medium: office
+  diego (sitting, smug): "It wrote a to-do list. Twelve tasks."
+  sam (standing, surprised): "For itself?"
+
+panel close-up: diego (horrified 0.6, tired 0.4): "For me. It booked a one-on-one."
