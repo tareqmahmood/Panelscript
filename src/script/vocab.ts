@@ -8,6 +8,7 @@ import { EMOTIONS, EMOTION_NAMES } from '../pencils/emotions.ts';
 import { VIEW_NAMES } from '../pencils/views.ts';
 import { BASE_STYLE, builtinStyles } from '../inker/styles.ts';
 import { PALETTE_ROLES } from '../inker/style-types.ts';
+import { BUILTIN_PROP_NAMES } from '../props/library.ts';
 import type { PoseLayer, ShotAngle, ShotSize } from './ast.ts';
 
 export const KEYWORDS = ['title', 'style', 'use', 'character', 'pose', 'emotion', 'prop', 'panel'] as const;
@@ -39,6 +40,11 @@ export const BALLOON_WORDS: Readonly<Record<string, keyof typeof BALLOON_VERBS>>
   shout: 'shouts', shouting: 'shouts', yelling: 'shouts', screaming: 'shouts',
   think: 'thinks', thinking: 'thinks', thought: 'thinks',
 };
+
+export const BUILTIN_PROPS: readonly string[] = BUILTIN_PROP_NAMES;
+/** Where `prop <id> on <surface>` can stand a prop. `table` takes whichever table-top the set has. */
+export const SURFACES: readonly string[] = ['desk', 'table', 'counter', 'bar', 'shelf', 'nightstand', 'bed', 'bench', 'floor', 'ground'];
+export const SIZE_WORDS = { small: 0.7, large: 1.4 } as const;
 
 export const POSE_LAYERS: readonly PoseLayer[] = ['base', 'modifier', 'gesture'];
 export const POSE_CHANNELS: readonly string[] = [

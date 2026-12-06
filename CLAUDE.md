@@ -61,7 +61,10 @@ example in `examples/`.
   classroom, bedroom...), speakers staged in reading order, balloons avoid lamps and bodies; 15 poses,
   13 emotions, parser checks style values; diverse cast (11 built-ins, 6 skin tones, hair/coverings/
   clothes, `docs/cast.md`). Scripts may override built-in poses/emotions (warning).
-  Open: hair takes the spot colour (pink locs); fade/white puff read as hats; snapshot tests missing.
+  Natural hair colours (dyed only when written). Snapshot tests: `npm run test:update` after a visual check.
+- M5 done: props (`src/props`, 12 built-ins; `prop x: <svg>`, `holding x`, `prop x on desk`), inked
+  in house style, side views, Letterer avoids them. Syntax: data-model.md §6a.
+  Open: no forearm-forward "holding" pose (props held at hip); props can't sit in front of characters.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
@@ -69,7 +72,6 @@ example in `examples/`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 ## Milestones left
-5. Props: Inker on arbitrary SVG props and parts, incl. side/back views of Claude-drawn parts (in progress).
 6. Letterer polish: crowded panels, linked balloons, SFX; judged by eye, not against other tools.
 7. Non-human rigs (cat, robot) and custom styles in scripts. In scope for v1.
 8. Packs and galleries: style and character packs, each with a generated gallery sheet.

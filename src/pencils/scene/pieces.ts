@@ -1,6 +1,6 @@
 /**
  * Parametric backdrop pieces, emitted as Prims with palette roles for the Inker.
- * Proportions and depth weights follow the milestone-1 prototype (studies/style_study.py
+ * Proportions and depth weights follow the milestone-1 style study (removed; its
  * panel_one, divided by its scale 1.3): background lines are thinner than figures
  * (far 0.55, mid 0.7, near props 0.8 of the style's line weight).
  *
@@ -14,8 +14,8 @@ import { ellipsePts, rectPts } from '../../core/geom.ts';
 import type { Prim } from '../../core/prim.ts';
 import { mulberry32, seedOf } from '../../core/prng.ts';
 import type { Camera, ShotSize } from './camera.ts';
-import { avoidWorld, camX, E, emit, FAR, MID, NEAR, P, R, SKIES, T } from './draw.ts';
-import type { Ctx, PanelBox } from './draw.ts';
+import { avoidWorld, camX, E, emit, FAR, MID, NEAR, P, R, SKIES, surface, T } from './draw.ts';
+import type { Ctx, PanelBox, Surface } from './draw.ts';
 import { buildInterior } from './interior.ts';
 import type { SeatRule, Setting } from './settings.ts';
 
@@ -38,12 +38,16 @@ export interface BackdropInput {
   shot?: ShotSize;
   /** Panel boxes of the heads: busy pieces keep out from behind them. */
   heads?: readonly PanelBox[];
+  /** A prop stands on the desk: leave the desk's own mug off. */
+  deskProps?: boolean;
 }
 
 export interface Scenery {
   prims: Prim[];
   /** Panel boxes balloons should keep clear of (lamp heads, clocks, pendant lamps). */
   avoid: PanelBox[];
+  /** Set-piece tops props can stand on, plus the floor. */
+  surfaces: Surface[];
 }
 
 // ---------------------------------------------------------------- far (parallax) layer
@@ -192,9 +196,10 @@ function bench(c: Ctx, x: number, seat: number): void {
   emit(c, 'shape', R(c, x - 98.5, y - 38.5, x + 98.5, y - 30), 'wood', 'bench.back.1', { smooth: false, weight: NEAR, shade: true });
   for (const s of [-1, 1]) emit(c, 'shape', T(c, [[x + s * 80, y + 3.1], [x + s * 83, 2.3]], 5.4), 'metal', `bench.leg.${s}`, { weight: NEAR });
   emit(c, 'shape', R(c, x - 101.5, y - 1.5, x + 101.5, y + 6.2), 'wood', 'bench.seat', { smooth: false, weight: NEAR, shade: true });
+  surface(c, 'bench', x - 98, x + 98, y - 1.5);
 }
 
-function desk(c: Ctx, x: number, night: boolean): void {
+function desk(c: Ctx, x: number, night: boolean, clear = false): void {
   if (night) {
     // the screen's glow on the wall behind it
     emit(c, 'fill', E(c, x - 8, -92, 86, 58, 36), 'denim', 'desk.glow.1');
@@ -207,7 +212,8 @@ function desk(c: Ctx, x: number, night: boolean): void {
   emit(c, 'shape', T(c, [[x - 8, -58], [x - 8, -70]], 5), 'dark', 'desk.monitor.stand', { weight: NEAR });
   emit(c, 'shape', R(c, x - 44, -112, x + 28, -68), 'dark', 'desk.monitor', { smooth: false, weight: NEAR });
   emit(c, 'shape', R(c, x - 40, -108, x + 24, -72), night ? 'lamp' : 'denim', 'desk.screen', { smooth: false, weight: FAR, shade: !night });
-  emit(c, 'shape', R(c, x + 44, -70, x + 56, -57), 'white', 'desk.mug', { smooth: false, weight: FAR });
+  if (!clear) emit(c, 'shape', R(c, x + 44, -70, x + 56, -57), 'white', 'desk.mug', { smooth: false, weight: FAR });
+  surface(c, 'desk', x - 80, x + 78, -57);
 }
 
 function seatPiece(c: Ctx, st: Sitter): void {
@@ -264,11 +270,12 @@ export function buildScenery(input: BackdropInput): Scenery {
   const { setting: s, cam } = input;
   const heads = input.heads ?? [];
   const shot = input.shot ?? 'wide';
-  const c: Ctx = { cam, out: [], key: s.place, heads, avoid: [] };
+  const c: Ctx = { cam, out: [], key: s.place, heads, avoid: [], surfaces: [] };
   const has = (p: string) => s.pieces.includes(p as never);
+  const floor = (): Surface => ({ name: 'floor', x0: -40, x1: cam.w + 40, y: cam.ty, s: cam.s });
   if (s.place === 'none' && !has('sky')) {
     for (const st of input.sitters) seatPiece(c, st);
-    return { prims: c.out, avoid: c.avoid };
+    return { prims: c.out, avoid: c.avoid, surfaces: [...c.surfaces!, floor()] };
   }
   if (s.indoor) {
     const sc: Ctx = { ...c, cam: setCamera(cam, shot, heads) };
@@ -288,8 +295,17 @@ export function buildScenery(input: BackdropInput): Scenery {
       } else tree(c, 178, s.season, 0);
     }
   }
-  if (has('desk')) desk(c, input.deskX ?? 0, s.time === 'night');
+  if (has('desk')) desk(c, input.deskX ?? 0, s.time === 'night', input.deskProps);
   if (has('bench')) bench(c, 0, s.seat.height);
   for (const st of input.sitters) if (s.seat.kind !== 'bench' && s.seat.kind !== 'kerb') seatPiece(c, st);
-  return { prims: c.out, avoid: c.avoid };
+  return { prims: c.out, avoid: c.avoid, surfaces: [...c.surfaces!, floor()] };
+}
+
+/** A small side table (world units, drawn at panel scale `cam`) for a prop whose surface the set lacks. */
+export function sideTable(cam: Camera, x: number, key: string): { prims: Prim[]; surface: Surface } {
+  const c: Ctx = { cam, out: [], key, heads: [], avoid: [], surfaces: [] };
+  for (const s of [-1, 1]) emit(c, 'shape', R(c, x + s * 26 - 3, -50, x + s * 26 + 3, 0), 'wood', `table.${key}.leg.${s}`, { smooth: false, weight: NEAR });
+  emit(c, 'shape', R(c, x - 36, -56, x + 36, -49), 'wood', `table.${key}.top`, { smooth: false, weight: NEAR, shade: true });
+  surface(c, 'table', x - 34, x + 34, -56);
+  return { prims: c.out, surface: c.surfaces![0]! };
 }

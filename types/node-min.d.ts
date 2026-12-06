@@ -30,5 +30,12 @@ declare module 'node:path' {
   export function basename(p: string, ext?: string): string;
   export function resolve(...p: string[]): string;
 }
-declare const process: { argv: string[]; exit(code?: number): never; cwd(): string };
+declare module 'node:crypto' {
+  interface Hash {
+    update(data: string | Uint8Array, enc?: 'utf8'): Hash;
+    digest(enc: 'hex'): string;
+  }
+  export function createHash(algorithm: 'sha256'): Hash;
+}
+declare const process: { argv: string[]; env: Record<string, string | undefined>; exit(code?: number): never; cwd(): string };
 declare const console: { log(...a: unknown[]): void; error(...a: unknown[]): void; warn(...a: unknown[]): void };

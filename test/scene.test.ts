@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAST, MIA, REX, parseSetting, specFromShorthand, stageStrip } from '../src/pencils/index.ts';
+import { buildScenery, CAST, MIA, REX, parseSetting, specFromShorthand, stageStrip } from '../src/pencils/index.ts';
 import type { CastEntry, CharPlan, PanelPlan, ShotAngle, ShotSize } from '../src/pencils/index.ts';
 
 const cast: Record<string, CastEntry> = {
@@ -269,4 +269,19 @@ test('pointing with no target aims at the other character', () => {
   const hand = rex.prims.filter((p) => /hand|forearm|arm/.test(p.id ?? ''));
   const minX = Math.min(...hand.flatMap((p) => p.pts.map((q) => q[0])));
   assert.ok(minX < rex.anchors.head.cx - rex.anchors.head.r * 2, 'an arm reaches toward mia on the left');
+});
+
+test('set pieces report the tops props can stand on, in panel space, plus the floor', () => {
+  const cam = { s: 1.5, tx: 300, ty: 380, horizonY: 300, w: 600, h: 400 };
+  const names = (setting: string, shot: ShotSize = 'wide') => buildScenery({ setting: parseSetting(setting), cam, sitters: [], shot }).surfaces;
+  const office = names('office');
+  const desk = office.find((s) => s.name === 'desk')!;
+  assert.ok(desk && desk.x1 > desk.x0 && Math.abs(desk.y - (380 - 57 * 1.5)) < 1e-9 && desk.s === 1.5);
+  assert.deepEqual(office.find((s) => s.name === 'floor'), { name: 'floor', x0: -40, x1: 640, y: 380, s: 1.5 });
+  assert.ok(names('kitchen').some((s) => s.name === 'counter'));
+  assert.ok(names('park bench, dusk').some((s) => s.name === 'bench'));
+  assert.ok(names('bedroom').some((s) => s.name === 'bed'));
+  // close-ups see the set through a smaller set camera: its surfaces carry that scale
+  const close = names('kitchen', 'close-up').find((s) => s.name === 'counter');
+  if (close) assert.ok(close.s < 1.5);
 });

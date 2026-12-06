@@ -423,10 +423,14 @@ style <id> extends <id>:      line: weight 1.4, wobble 1.2 ...
 character <id>: <shorthand words>             (optional indented block)
 pose <id>[ for <rig|class>]: <layer>          (indented channel lines)
 emotion <id>:                                 (indented mix / param lines)
-prop <id>: <svg>...</svg>
+prop <id> [side] [height <n>] [grip <x> <y>]: <svg>...</svg>
 panel <shot> (style <id>): <setting>
-  <char> (<poses>, <view>, <emotions>): "dialogue"
+  <char> (<poses>, <view>, <emotions>, holding <prop>): "dialogue"
+  prop <id> [on <surface>], [near <char>], [facing left|right], [small|large|size <n>]
+  prop <id> off
 ```
+
+Props are described in section 6a.
 
 View words go in the same parenthetical as poses: `facing left`, `profile right`, `back`,
 `turn 30`, `looking at rex`, `head turn -40`. The parser classifies each comma item by
@@ -533,6 +537,106 @@ panel close-up: bolt (horrified, wide 1, steam 0.6)
 `waving` uses its `biped` variant on Bolt. Pip speaks in a back view, so the tail goes to
 `head.top`. `pointing` on Pip would resolve through the `quadruped` variant (sit back, raise
 a paw).
+
+## 6a. Props (milestone 5)
+
+Status: **built**. Code: `src/props/` (import, normalise, place), `src/props/library.ts` (built-ins),
+`src/pencils/scene/props.ts` (hands and surfaces).
+
+A prop is plain SVG. Built-in or written by Claude in the script, it goes through the same
+path: the Inker's safe importer (`svgToPrims`: no `<script>`, event handlers, `<foreignObject>`,
+external hrefs or `<text>`), then normalisation to a unit drawing (height 1, origin at the
+bottom centre). At ink time it is restroked with the house line and seeded wobble, colours snap
+to the panel style's palette, and gradients plus the largest body shape get the style's
+shading (halftone in hybrid). Strokes are redrawn at set-piece weights: 0.8 for props standing
+on the set, 0.9 for held props (character weight). Details too small to read at the drawn size
+are dropped.
+
+**Defining.** `prop <id>: <svg ...>...</svg>`, on one line or many. Header words after the id:
+- `height <n>`: natural height in head heights of an average character (a mug is about 0.4,
+  a laptop 0.7, a potted plant 1, a person about 2.7). Default 0.6. Props are drawn bigger
+  than life, as comics do, so they read at strip size.
+- `grip <x> <y>`: where the hand holds it, in the drawing's viewBox units (a mug's handle,
+  a balloon's string end). Default: the centre, a little low.
+- `side`: this drawing is the profile view (drawn facing right). A held prop uses it when the
+  holder is seen within about 30° of profile; otherwise the front drawing.
+
+Draw facing right; a holder facing left gets the drawing mirrored. The SVG is checked when
+the script is parsed, so an unsafe or broken drawing is an error at its line inside the SVG
+(`E-PROP-SVG`), with a fix.
+
+**Built-ins** (no definition needed): `coffee-mug`, `laptop`, `phone`,
+`rubber-duck`, `book`, `coffee-to-go`, `plant`, `sticky-note`, `pizza-slice`, `trophy`,
+`umbrella`, `balloon`. A script definition with a built-in's name overrides it with a
+warning (`W-OVERRIDES-BUILTIN`), the same rule as poses and emotions.
+
+**Holding.** In a character's parenthetical: `holding coffee-mug`, `holding a large trophy`,
+`holding phone size 0.8`. At most two (two hands).
+- The prop is scaled to the holder (by head size), and its grip point goes on the hand. It
+  draws over the arm and body and under the fist, so the hand closes over the grip.
+- Which hand: a gesture's hand stays busy (a pointing hand never holds); with one arm gesturing
+  the free hand is the lower one; otherwise the nearer hand, then the other. A prop in the far
+  hand is drawn in front of the torso (with the hand over it) so it doesn't vanish behind the body.
+- `arms raised, holding trophy` holds it aloft.
+- Overhead props (built-in `balloon`, `umbrella`) lean outward so the string or shaft passes
+  beside the head, and grow (up to 1.8x) until the top clears the head. Wide and medium shots
+  keep them in frame.
+
+**Placing.** An indented panel line, comma items in any order after the first:
+```
+prop laptop on desk
+prop rubber-duck on desk, near priya, facing left, small
+prop plant, near kenji            (no 'on': the floor)
+prop rubber-duck off              (take it away)
+```
+- Surfaces: `desk`, `table`, `counter`, `bar`, `shelf`, `nightstand`, `bed`, `bench`, `floor`
+  (`ground`). `table` takes whichever table-top the set has (desk, counter, bar, nightstand); if
+  there is none, or it is far from the `near` character, a small side table is drawn beside them.
+  A named piece the set lacks also gets a side table, with a warning saying to add it to the
+  setting.
+- Position: next to the `near` character on the side they face, else the visible middle of the
+  surface; then the nearest spot clear of the characters' bodies and the other props on that
+  surface. A desk with a prop on it loses its own mug in every panel of that room.
+- Sizes: `small` = 0.7, `large` = 1.4, or `size <n>` (more than 0, at most 5): a multiplier on
+  the prop's natural size. One size per prop.
+- `facing left|right` mirrors it; with `near`, it faces that character by default.
+- Continuity: a placed prop stays in later panels of the same place (same room, any time of
+  day) until `prop <id> off`, or until someone in a panel there is `holding` it (picked up).
+- Depth: placed props draw after the set and before the characters (they stand on pieces
+  behind them); held props draw with their holder, as above.
+- Close-ups show only props placed in that panel (carried-over ones would be specks in the
+  distant set).
+- The Letterer keeps balloons off every prop (placed and held) as a hard keep-out box. In a
+  crowded panel that can push a balloon down; reorder the panel's lines (put an `sfx` last).
+
+**Diagnostics.** `E-UNKNOWN-PROP` (nearest name suggested, or how to define it),
+`E-UNKNOWN-SURFACE`, `E-TWO-SIZES`, `E-TOO-MANY-PROPS`, `E-PROP-SVG`, `E-DUPLICATE-PROP`,
+`E-NOT-INDENTED` (a placement written at column 1). `holding coffee mug` asks for
+`holding coffee-mug`. With `use: <pack>`, unknown props are warnings (`W-PACK-PROP`). Render
+warnings: a prop out of frame in its panel, no free spot on a surface, a missing set piece.
+
+### Example 4: Claude draws a prop
+
+```
+character diego: average, broad, skin tan, locs, moustache, t-shirt, palette red
+character noor: average, skin olive, hijab, palette navy
+
+prop fire-extinguisher height 0.95 grip 40 12:
+  <svg viewBox="0 0 90 140">
+    <path d="M40 24 C72 16 84 36 80 60" fill="none" stroke="#2c2f36" stroke-width="6"/>
+    <rect x="20" y="30" width="40" height="106" rx="16" fill="#c8553d"/>
+    <rect x="25" y="62" width="30" height="30" rx="3" fill="#ffffff"/>
+  </svg>
+# burning-gpu is drawn the same way (see examples/scaling-laws.panel)
+
+panel wide: server room
+  prop burning-gpu on table, near diego
+  diego (standing, arms raised, joyful): "It's LEARNING!"
+  noor (standing, holding fire-extinguisher, horrified): "Learning WHAT?"
+```
+
+Full strips: `examples/rubber-duck.panel` (built-in props) and `examples/scaling-laws.panel`
+(three Claude-drawn props).
 
 ## 7. Packs: storage, loading, galleries
 

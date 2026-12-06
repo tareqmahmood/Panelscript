@@ -4,13 +4,13 @@ import { BUILDS, KID, shapedBuild } from './rig.ts';
 /** Reference cast. Colours are palette role names the style resolves. */
 export const MIA: CharacterSpec = {
   id: 'mia', build: 'short', head: { aspect: 0.96 },
-  colors: { skin: 'skin', hair: 'brown', top: 'teal', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin', hair: 'hair-brown', top: 'teal', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hair.bun' }, { kind: 'glasses.round' }],
 };
 
 export const REX: CharacterSpec = {
   id: 'rex', build: 'tall', head: { aspect: 1.1 },
-  colors: { skin: 'skin', hair: 'brown2', top: 'mustard', bottom: 'denim', shoes: 'dark' },
+  colors: { skin: 'skin', hair: 'hair-dark-brown', top: 'mustard', bottom: 'denim', shoes: 'dark' },
   parts: [{ kind: 'hair.shaggy' }, { kind: 'beard.scruffy' }, { kind: 'hood' }],
 };
 
@@ -21,47 +21,47 @@ export const REX: CharacterSpec = {
  */
 export const AMARA: CharacterSpec = {
   id: 'amara', build: { base: 'tall', ...shapedBuild(BUILDS.tall, ['slim']) },
-  colors: { skin: 'skin-deep', hair: 'dark', top: 'mustard', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin-deep', hair: 'hair-black', top: 'mustard', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hair.braids' }, { kind: 'dress' }],
 };
 export const KENJI: CharacterSpec = {
   id: 'kenji', build: { base: 'average', ...shapedBuild(BUILDS.average, ['slim']) },
-  colors: { skin: 'skin-fair', hair: 'dark', top: 'navy', bottom: 'brown2', shoes: 'dark' },
+  colors: { skin: 'skin-fair', hair: 'hair-black', top: 'navy', bottom: 'brown2', shoes: 'dark' },
   parts: [{ kind: 'hair.fade' }, { kind: 'blazer' }, { kind: 'tie', params: { color: 'red' } }],
 };
 export const PRIYA: CharacterSpec = {
   id: 'priya', build: 'short',
-  colors: { skin: 'skin-brown', hair: 'dark', top: 'teal', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin-brown', hair: 'hair-black', top: 'teal', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hair.wavy' }, { kind: 'cardigan' }, { kind: 'skirt' }],
 };
 export const DIEGO: CharacterSpec = {
   id: 'diego', build: { base: 'average', ...shapedBuild(BUILDS.average, ['broad']) },
-  colors: { skin: 'skin-tan', hair: 'brown2', top: 'red', bottom: 'denim', shoes: 'dark' },
+  colors: { skin: 'skin-tan', hair: 'hair-dark-brown', top: 'red', bottom: 'denim', shoes: 'dark' },
   parts: [{ kind: 'hair.locs' }, { kind: 'moustache' }, { kind: 'tshirt' }],
 };
 export const NOOR: CharacterSpec = {
   id: 'noor', build: 'average',
-  colors: { skin: 'skin-olive', hair: 'dark', top: 'denim', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin-olive', hair: 'hair-black', top: 'denim', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hijab', params: { color: 'red' } }],
 };
 export const SAM: CharacterSpec = {
   id: 'sam', build: { base: 'short', ...shapedBuild(BUILDS.short, ['plus']) },
-  colors: { skin: 'skin-light', hair: 'red', top: 'mustard', bottom: 'denim', shoes: 'dark' },
+  colors: { skin: 'skin-light', hair: 'hair-auburn', top: 'mustard', bottom: 'denim', shoes: 'dark' },
   parts: [{ kind: 'hair.curlybob' }, { kind: 'tshirt' }],
 };
 export const GRACE: CharacterSpec = {
   id: 'grace', build: { base: 'short', ...shapedBuild(BUILDS.short, ['elderly']) },
-  colors: { skin: 'skin-deep', hair: 'white', top: 'red', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin-deep', hair: 'hair-white', top: 'red', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hair.puff' }, { kind: 'glasses.round' }, { kind: 'cardigan' }],
 };
 export const ZURI: CharacterSpec = {
   id: 'zuri', build: { ...KID },
-  colors: { skin: 'skin-brown', hair: 'dark', top: 'teal', bottom: 'navy', shoes: 'dark' },
+  colors: { skin: 'skin-brown', hair: 'hair-black', top: 'teal', bottom: 'navy', shoes: 'dark' },
   parts: [{ kind: 'hair.puffs' }, { kind: 'dress' }],
 };
 export const ARJUN: CharacterSpec = {
   id: 'arjun', build: { base: 'tall', ...shapedBuild(BUILDS.tall, ['broad']) },
-  colors: { skin: 'skin-brown', hair: 'dark', top: 'teal', bottom: 'brown2', shoes: 'dark' },
+  colors: { skin: 'skin-brown', hair: 'hair-black', top: 'teal', bottom: 'brown2', shoes: 'dark' },
   parts: [{ kind: 'turban', params: { color: 'navy' } }, { kind: 'beard.scruffy' }],
 };
 

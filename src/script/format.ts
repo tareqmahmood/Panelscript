@@ -3,8 +3,8 @@
  * characters, props, panels), two-space indentation, straight quotes, one blank line between
  * blocks. parse(format(ast)) reproduces ast, apart from locations. Comments are not kept.
  */
-import type { Beat, CharacterBeat, Field, Panel, Script, Words } from './ast.ts';
-import { itemText } from './resolve.ts';
+import type { Beat, CharacterBeat, Field, Panel, PropBeat, PropDef, Script, Words } from './ast.ts';
+import { itemText, num } from './resolve.ts';
 
 const VERB = { speech: '', thought: ' thinks', whisper: ' whispers', shout: ' shouts' } as const;
 
@@ -32,7 +32,7 @@ export function format(ast: Script): string {
     }
   }
   if (run.length) blocks.push(run.join('\n'));
-  for (const p of ast.props) blocks.push(`prop ${p.id.value}: ${p.svg.value}`);
+  for (const p of ast.props) blocks.push(`${propHeader(p)}: ${p.svg.value}`);
   for (const p of ast.panels) blocks.push(panel(p));
   return blocks.length ? blocks.join('\n\n') + '\n' : '';
 }
@@ -57,7 +57,26 @@ function panel(p: Panel): string {
   return [`panel ${shot}${style}:${after}`, ...p.beats.map((b) => '  ' + beat(b))].join('\n');
 }
 
+function propHeader(p: PropDef): string {
+  const parts = [`prop ${p.id.value}`];
+  if (p.view) parts.push(p.view);
+  if (p.height !== undefined) parts.push(`height ${num(p.height)}`);
+  if (p.grip) parts.push(`grip ${num(p.grip[0])} ${num(p.grip[1])}`);
+  return parts.join(' ');
+}
+
+function propBeat(b: PropBeat): string {
+  if (b.off) return `prop ${b.prop.value} off`;
+  const opts: string[] = [];
+  if (b.near) opts.push(`near ${b.near.value}`);
+  if (b.facing) opts.push(`facing ${b.facing}`);
+  if (b.sizeWord) opts.push(b.sizeWord);
+  else if (b.size !== undefined) opts.push(`size ${num(b.size)}`);
+  return [`prop ${b.prop.value}${b.on ? ` on ${b.on.value}` : ''}`, ...opts].join(', ');
+}
+
 function beat(b: Beat): string {
+  if (b.kind === 'prop') return propBeat(b);
   if (b.kind !== 'character') return `${b.kind}: "${b.text.value}"`;
   return characterBeat(b);
 }

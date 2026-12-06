@@ -342,13 +342,13 @@ test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
   if (r.kind !== 'human') return;
   assert.deepEqual(r.warnings, []);
   assert.equal(r.spec.colors.skin, 'skin-deep');
-  assert.equal(r.spec.colors.hair, 'dark');
+  assert.equal(r.spec.colors.hair, 'hair-black');
   assert.deepEqual(r.spec.parts!.map((p) => p.kind), ['hair.wavy', 'skirt', 'cardigan']);
   assert.equal(r.spec.colors.bottom, 'red');
   assert.ok(typeof r.spec.build === 'object' && r.spec.build.base === 'tall' && r.spec.build.belly === 1);
   const o = specFromShorthand('oma', [['short'], ['elderly'], ['bun'], ['olive', 'skin'], ['navy', 'hijab']]);
   if (o.kind === 'human') {
-    assert.equal(o.spec.colors.hair, 'white', 'elderly goes grey by default');
+    assert.equal(o.spec.colors.hair, 'hair-grey', 'elderly goes grey by default');
     assert.ok(typeof o.spec.build === 'object' && (o.spec.build.stoop ?? 0) > 0);
     assert.deepEqual(o.spec.parts!.find((p) => p.kind === 'hijab')!.params, { color: 'navy' });
   }
@@ -356,4 +356,46 @@ test('shorthand: skin tones, hair types, coverings, clothes and builds', () => {
     const x = specFromShorthand('x', [words]);
     assert.deepEqual(x.warnings, [], words.join(' '));
   }
+});
+
+test('hair, beards and moustaches use natural hair colours, never the spot colour', () => {
+  const hairOf = (items: string[][]) => {
+    const r = specFromShorthand('h', items);
+    assert.equal(r.kind, 'human');
+    return r.kind === 'human' ? r : undefined!;
+  };
+  const cases: [string[][], string][] = [
+    [[['black', 'hair']], 'hair-black'],
+    [[['short', 'dark', 'hair']], 'hair-dark-brown'],
+    [[['dark', 'brown', 'bob']], 'hair-dark-brown'],
+    [[['brown', 'hair']], 'hair-brown'],
+    [[['blonde']], 'hair-blonde'],
+    [[['bob'], ['blonde']], 'hair-blonde'],
+    [[['red', 'hair']], 'hair-auburn'],
+    [[['ginger']], 'hair-auburn'],
+    [[['grey', 'hair']], 'hair-grey'],
+    [[['white', 'hair']], 'hair-white'],
+    [[['pink', 'hair']], 'hair-pink'],
+    [[['blue', 'locs']], 'hair-blue'],
+    [[['purple', 'hair']], 'hair-purple'],
+    [[['locs'], ['palette', 'red']], 'hair-brown'],
+  ];
+  for (const [items, role] of cases) assert.equal(hairOf(items).spec.colors.hair, role, items.map((w) => w.join(' ')).join(', '));
+  // the cast: sam starts auburn and keeps it under new hair types; the spot colour stays on clothes
+  const sam = specFromShorthand('sam', [['tall'], ['locs'], ['palette', 'mustard']]);
+  assert.ok(sam.kind === 'human' && sam.spec.colors.hair === 'hair-auburn' && sam.spec.colors.top === 'mustard');
+  for (const spec of Object.values(CAST)) assert.match(spec.colors.hair ?? '', /^hair-(black|dark-brown|brown|auburn|blonde|grey|white)$/, spec.id);
+  // a beard can have its own colour; otherwise it follows the hair
+  const b = hairOf([['black', 'hair'], ['grey', 'beard']]);
+  assert.deepEqual(b.spec.parts!.find((p) => p.kind === 'beard.scruffy')!.params, { color: 'hair-grey' });
+  const beard = buildCharacter(b.spec).prims.find((p) => p.id === 'h.beard')!;
+  assert.equal(beard.role, 'hair-grey');
+  const rex = buildCharacter(CAST.rex!).prims;
+  assert.ok(rex.filter((p) => /^rex\.(hair|beard)/.test(p.id!) && p.kind === 'shape').every((p) => p.role === 'hair-dark-brown'));
+  // a spot/clothing colour word on hair warns instead of tinting it
+  const t = specFromShorthand('t', [['teal', 'hair']]);
+  assert.ok(t.warnings.some((w) => /not a hair colour/.test(w)));
+  // older specs that name clothing roles for hair get the natural colour
+  const old = buildCharacter({ id: 'o', colors: { hair: 'dark' }, parts: [{ kind: 'hair.bob' }] }).prims;
+  assert.ok(old.filter((p) => p.id!.startsWith('o.hair') && p.kind === 'shape').every((p) => p.role === 'hair-black'));
 });

@@ -2,14 +2,15 @@
  * Pass 2: with every definition known, check names and references, and classify each
  * parenthetical item as pose, view, emotion, look target or raw channel.
  */
-import type { CharacterBeat, EmotionBlock, Field, Item, Loc, PoseBlock, PoseLayer, Script, Source, Token, Words } from './ast.ts';
+import type { CharacterBeat, EmotionBlock, Field, Item, Loc, PoseBlock, PoseLayer, PropBeat, Script, SizeWord, Source, Token, Words } from './ast.ts';
+import { loadPropView } from '../props/index.ts';
 import { Diags, didYouMean, suggest } from './diag.ts';
-import { NUMBER } from './lines.ts';
+import { IDENT, NUMBER } from './lines.ts';
 import { checkStyleValues } from './style-check.ts';
 import {
-  BALLOON_WORDS, BUILTIN_EMOTIONS, BUILTIN_POSES, BUILTIN_STYLES, builtinPoseInfo, CHARACTER_KEYS, EMOTION_KEYS,
+  BALLOON_WORDS, BUILTIN_EMOTIONS, BUILTIN_POSES, BUILTIN_PROPS, BUILTIN_STYLES, builtinPoseInfo, CHARACTER_KEYS, EMOTION_KEYS,
   expandLimbs, FACE_CHANNELS, LOOK_DIRECTIONS, PLANNED_EMOTIONS, PLANNED_POSES, POSE_CHANNELS, POSE_LAYERS,
-  RESERVED, RIGS, STYLE_GROUPS, VIEW_ALIASES, VIEWS,
+  RESERVED, RIGS, STYLE_GROUPS, SURFACES, VIEW_ALIASES, VIEWS,
 } from './vocab.ts';
 
 interface PoseInfo {
@@ -23,11 +24,12 @@ export interface Ctx {
   poses: Map<string, PoseInfo>;
   emotions: Map<string, Source>;
   chars: Set<string>;
+  props: Set<string>;
   packs: string[];
 }
 
 export function resolve(ast: Script, d: Diags): void {
-  const ctx: Ctx = { d, poses: new Map(), emotions: new Map(), chars: new Set(), packs: ast.use.map((u) => u.value) };
+  const ctx: Ctx = { d, poses: new Map(), emotions: new Map(), chars: new Set(), props: new Set(BUILTIN_PROPS), packs: ast.use.map((u) => u.value) };
   for (const n of BUILTIN_POSES) {
     const info = builtinPoseInfo(n);
     ctx.poses.set(n, { source: 'builtin', layer: info?.layer, limbs: info?.limbs ?? [] });
@@ -54,6 +56,7 @@ export function resolve(ast: Script, d: Diags): void {
     if (p.style) styleRef(p.style, ast, ctx);
     if (p.subject) beat(p.subject, ctx);
     for (const b of p.beats) if (b.kind === 'character') beat(b, ctx);
+      else if (b.kind === 'prop') propBeat(b, ctx);
       else if (!b.text.value.trim()) d.warn('W-EMPTY-TEXT', b.text.loc, `empty ${b.kind}`, `write the ${b.kind} text, or remove the line`);
   }
   if (ast.style) styleRef(ast.style, ast, ctx);
@@ -88,7 +91,7 @@ function definitions(ast: Script, ctx: Ctx): void {
   dup('pose', ast.poses, BUILTIN_POSES, true);
   dup('emotion', ast.emotions, BUILTIN_EMOTIONS, true);
   dup('style', ast.styles, BUILTIN_STYLES);
-  dup('prop', ast.props);
+  props(ast, ctx);
   for (const c of ast.characters) {
     if (RESERVED.has(c.id.value.toLowerCase()))
       d.error('E-RESERVED-ID', c.id.loc, `'${c.id.value}' is a keyword and can't name a character`, `use another name, e.g. '${c.id.value}-1'`);
@@ -254,6 +257,99 @@ function unknownWord(name: string, loc: Loc, ctx: Ctx, only?: 'pose' | 'emotion'
   ctx.d.error(code, loc, `unknown ${kind ?? 'word'} '${name}'`, fix);
 }
 
+/** Prop definitions: duplicates, built-in overrides, and the SVG itself (imported here, so errors have a line). */
+function props(ast: Script, ctx: Ctx): void {
+  const { d } = ctx;
+  const seen = new Set<string>();
+  for (const p of ast.props) {
+    const id = p.id.value;
+    const key = `${id}#${p.view ?? 'front'}`;
+    if (seen.has(key)) d.error('E-DUPLICATE-PROP', p.id.loc, `prop '${id}'${p.view === 'side' ? ' (side view)' : ''} is defined twice`, 'rename it or remove one of the definitions');
+    else if (BUILTIN_PROPS.includes(id) && ![...seen].some((k) => k.startsWith(`${id}#`)))
+      d.warn('W-OVERRIDES-BUILTIN', p.id.loc, `'${id}' is also a built-in prop; this script's drawing overrides it`,
+        `remove this definition to use the built-in '${id}', or rename it, e.g. '${id}-2'`);
+    seen.add(key);
+    if (RESERVED.has(id.toLowerCase())) d.error('E-RESERVED-ID', p.id.loc, `'${id}' is a keyword and can't name a prop`, `use another name, e.g. '${id}-1'`);
+    ctx.props.add(id);
+    try {
+      loadPropView(id, p.svg.value, p.grip);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const m = /^SVG import(?:, line (\d+))?: (.*)$/s.exec(msg);
+      const rel = m?.[1] ? Number(m[1]) : 1;
+      const line = p.svg.loc.line + rel - 1;
+      const col = rel === 1 ? p.svg.loc.col : 1;
+      const [what, fix] = (m?.[2] ?? msg).split(/\.? Fix: /);
+      d.error('E-PROP-SVG', { line, col, endLine: line, endCol: col + 4 }, `prop '${id}': ${what}`, fix ?? 'draw it with rect, circle, ellipse, line, polyline, polygon and path, in plain colours');
+    }
+  }
+}
+
+/** Checks a prop name used in a beat. */
+function propRef(t: Token, ctx: Ctx): void {
+  if (ctx.props.has(t.value)) return;
+  const guess = suggest(t.value, ctx.props);
+  if (ctx.packs.length) {
+    ctx.d.warn('W-PACK-PROP', t.loc, `prop '${t.value}' is not built in or defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
+      guess ? `did you mean '${guess}'?` : `or define it: 'prop ${t.value}: <svg viewBox="0 0 100 100">...</svg>'`);
+    return;
+  }
+  ctx.d.error('E-UNKNOWN-PROP', t.loc, `unknown prop '${t.value}'`,
+    guess ? `did you mean '${guess}'?` : `define it first ('prop ${t.value}: <svg viewBox="0 0 100 100">...</svg>'), or use a built-in: ${BUILTIN_PROPS.join(', ')}`);
+}
+
+function propBeat(b: PropBeat, ctx: Ctx): void {
+  propRef(b.prop, ctx);
+  if (b.on && !SURFACES.includes(b.on.value))
+    ctx.d.error('E-UNKNOWN-SURFACE', b.on.loc, `'${b.on.value}' is not a surface a prop can stand on`, didYouMean(b.on.value, SURFACES));
+  if (b.near) charRef(b.near, ctx, "the prop's 'near' character");
+}
+
+/** `holding [a|the] [small|large] <prop> [size n]`. */
+function holdItem(rest: string, loc: Loc, ctx: Ctx): Item {
+  const { d } = ctx;
+  const text = `holding ${rest}`.trim();
+  const unknown: Item = { kind: 'unknown', text, loc };
+  const ws = rest.split(' ').filter(Boolean);
+  let sizeWord: SizeWord | undefined;
+  let size: number | undefined;
+  const names: string[] = [];
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]!;
+    const lw = w.toLowerCase();
+    if (lw === 'a' || lw === 'an' || lw === 'the') continue;
+    if ((lw === 'small' || lw === 'large') && !names.length) sizeWord = lw;
+    else if (lw === 'size' && NUMBER.test(ws[i + 1] ?? '')) {
+      size = Number(ws[++i]) + 0;
+      if (size <= 0 || size > 5) {
+        d.error('E-BAD-NUMBER', loc, `'size ${ws[i]}' is outside 0..5`, `write 'size 0.5' (half size) or 'size 2'`);
+        return unknown;
+      }
+    } else names.push(w);
+  }
+  if (sizeWord && size !== undefined) {
+    d.error('E-TWO-SIZES', loc, 'a prop takes one size', `keep one of '${sizeWord}' and 'size ${size}'`);
+    return unknown;
+  }
+  if (!names.length) {
+    d.error('E-MISSING-VALUE', loc, "'holding' needs a prop", `write 'holding coffee-mug' (built-ins: ${BUILTIN_PROPS.join(', ')})`);
+    return unknown;
+  }
+  const name = names.join('-');
+  const start = loc.col + text.toLowerCase().lastIndexOf(names[0]!.toLowerCase());
+  const prop: Token = { value: name, loc: { line: loc.line, col: start, endLine: loc.line, endCol: start + names.join(' ').length } };
+  if (names.length > 1 || IDENT.exec(name)?.[0] !== name) {
+    const hint = ctx.props.has(name.toLowerCase()) ? `write 'holding ${name.toLowerCase()}'` : `prop names are one word, e.g. 'holding coffee-mug'`;
+    d.error('E-UNKNOWN-PROP', prop.loc, `'${names.join(' ')}' is not a prop name`, hint);
+    return unknown;
+  }
+  propRef(prop, ctx);
+  const r: Extract<Item, { kind: 'hold' }> = { kind: 'hold', prop, loc };
+  if (sizeWord) r.sizeWord = sizeWord;
+  if (size !== undefined) r.size = size;
+  return r;
+}
+
 function charRef(t: Token, ctx: Ctx, role: string): void {
   if (ctx.chars.has(t.value)) return;
   const guess = suggest(t.value, ctx.chars);
@@ -280,6 +376,9 @@ export function classify(text: string, loc: Loc, ctx: Ctx): Item {
   const { d } = ctx;
   const t = text.toLowerCase();
   const unknown: Item = { kind: 'unknown', text, loc };
+
+  const hold = /^holding(?: (.*))?$/i.exec(text);
+  if (hold) return holdItem(hold[1] ?? '', loc, ctx);
 
   const at = /^(.+?) at ([A-Za-z_][\w-]*)$/.exec(text);
   if (at) {
@@ -382,9 +481,10 @@ function combos(b: CharacterBeat, ctx: Ctx): void {
   const names = new Set<string>();
   let emoSum = 0;
   let emoCount = 0;
+  let holds = 0;
   for (const it of b.items) {
     if (it.kind === 'unknown') continue;
-    const key = it.kind === 'raw' ? it.channel : it.kind === 'look' ? 'look' : it.name;
+    const key = it.kind === 'raw' ? it.channel : it.kind === 'look' ? 'look' : it.kind === 'hold' ? `holding ${it.prop.value}` : it.name;
     if (names.has(key) && it.kind !== 'look') d.warn('W-DUPLICATE-ITEM', it.loc, `'${key}' appears twice`, 'remove the repeat');
     names.add(key);
     if (it.kind === 'pose') {
@@ -413,6 +513,9 @@ function combos(b: CharacterBeat, ctx: Ctx): void {
     } else if (it.kind === 'emotion') {
       emoSum += it.weight ?? 1;
       emoCount++;
+    } else if (it.kind === 'hold') {
+      holds++;
+      if (holds === 3) d.error('E-TOO-MANY-PROPS', it.loc, 'a character has two hands, so at most two props', `remove '${itemText(it)}'`);
     }
   }
   if (emoCount > 1 && emoSum > 1.001) {
@@ -440,6 +543,8 @@ export function itemText(it: Item): string {
       return it.target ? `looking at ${it.target.value}` : `looking ${it.toward}`;
     case 'raw':
       return `${it.channel} ${num(it.value)}`;
+    case 'hold':
+      return `holding ${it.sizeWord ? it.sizeWord + ' ' : ''}${it.prop.value}${it.size !== undefined ? ' size ' + num(it.size) : ''}`;
     case 'unknown':
       return it.text;
   }

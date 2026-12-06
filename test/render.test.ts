@@ -93,3 +93,15 @@ test('raw face values and emotion-block face fields reach the drawing', () => {
   const r = renderScript(read('deadline.panel'));
   assert.ok(!r.warnings.some((w) => w.includes("'sheepish'")), 'blush field is applied, not warned');
 });
+
+test('props: inked between the set and the characters, in the panel style', () => {
+  const src = 'character mia: short, palette teal\n\npanel wide: office\n  mia (sitting, typing): "Hi."\n  prop rubber-duck on desk, near mia\n';
+  const svg = renderScript(src).svg;
+  const at = (s: string) => svg.indexOf(s);
+  assert.ok(at('<g id="panel-1-backdrop">') < at('<g id="panel-1-props">'));
+  assert.ok(at('<g id="panel-1-props">') < at('<g id="panel-1-mia">'));
+  const props = svg.slice(at('<g id="panel-1-props">'), at('<g id="panel-1-mia">'));
+  // re-inked: palette colours, not the drawing's raw hex
+  assert.ok(!/#e8c040|#d06030/i.test(props));
+  assert.equal(renderScript(src, { style: 'retro' }).svg.includes('panel-1-props'), true);
+});

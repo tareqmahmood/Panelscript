@@ -7,7 +7,7 @@
 import type { Pt } from '../core/geom.ts';
 import { ellipsePts, tube } from '../core/geom.ts';
 import type { Head, Patch } from './head.ts';
-import { hp, sph, toView, viewToScreen } from './head.ts';
+import { edgeLat, hp, projectPatch, sph, toView, viewToScreen } from './head.ts';
 import type { BodyCtx, HeadCtx, HeadPiece, PartDef } from './part-kit.ts';
 import { patchPieces } from './part-kit.ts';
 import type { Item } from './items.ts';
@@ -16,6 +16,11 @@ import type { Vec3 } from './types.ts';
 import { D2R, clamp, hull, project } from './space.ts';
 
 type Edge = Patch['edge'];
+
+/** Where curl marks sit on a coily cap (lon, lat), spread over the front, sides and back. */
+const CAP_CURLS: [number, number][] = [
+  [-20, 50], [25, 56], [-55, 40], [60, 44], [0, 68], [-90, 30], [95, 24], [-120, 14], [130, 10], [-160, 4], [170, 2], [-40, 70], [45, 72],
+];
 
 /** Mirror-symmetric edge from the front half (lon 0..180 ascending). */
 const sym = (half: readonly (readonly [number, number])[]): Edge => {
@@ -44,6 +49,87 @@ const colorOr = (c: HeadCtx | BodyCtx, role: 'hair' | 'accent' | 'top' | 'bottom
   const p = c.part.params?.color;
   return typeof p === 'string' ? p : c.color(role);
 };
+
+/**
+ * Roles dark enough in most styles that ink lines on them vanish (spot styles print several of
+ * them as ink). Strands and folds on these draw as light `sheen` lines instead.
+ */
+const DARK_ROLES: ReadonlySet<string> = new Set(['hair-black', 'hair-dark-brown', 'dark', 'navy', 'brown2', 'metal']);
+
+/** A strand, fold or crease line: ink on light colours, a light sheen line on dark ones. */
+function detailLine(c: HeadCtx, pts: Pt[], on: string, id: string, rank: number, weight = 0.6): HeadPiece {
+  if (DARK_ROLES.has(on)) return { prim: c.mk('fill', tube(pts, (0.04 * c.h.r * weight) / 0.6, 4), id, { role: 'sheen' }), rank };
+  return { prim: c.mk('line', pts, id, { closed: false, weight }), rank };
+}
+
+/** Bumpy hairline: the edge with scallops hanging below it (curly and coily hair). */
+function scallop(e: Edge, n: number, amp: number): Edge {
+  const out: [number, number][] = [];
+  const step = 360 / n;
+  for (let lon = -180; lon <= 180 + 1e-9; lon += step / 6) {
+    const t = ((lon + 180) % step) / step;
+    out.push([lon, edgeLat(e, lon) - amp * Math.sin(t * Math.PI)]);
+  }
+  return out;
+}
+
+/** Points of a (lon, lat) path on the head surface, split into the runs that face the viewer. */
+function surfRuns(c: HeadCtx, ll: [number, number][], k: number, minD = 0.08): Pt[][] {
+  const runs: Pt[][] = [];
+  let cur: Pt[] = [];
+  for (let i = 0; i < ll.length - 1; i++) {
+    const [l0, a0] = ll[i]!;
+    const [l1, a1] = ll[i + 1]!;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(l1 - l0), Math.abs(a1 - a0)) / 6));
+    for (let j = i === 0 ? 0 : 1; j <= n; j++) {
+      const t = j / n;
+      const q = hp(c.h, sph(c.h, l0 + (l1 - l0) * t, a0 + (a1 - a0) * t, k));
+      if (q.d > minD * c.h.r) cur.push(q.p);
+      else if (cur.length) {
+        runs.push(cur);
+        cur = [];
+      }
+    }
+  }
+  if (cur.length) runs.push(cur);
+  return runs.filter((r) => r.length >= 3);
+}
+
+/** Small deterministic 0..1 hash (stubble placement). */
+const hash01 = (i: number, j: number): number => (((i * 73856093) ^ (j * 19349663)) >>> 0) % 1000 / 1000;
+
+/**
+ * Faded sides: stubble dots on the skin, sparse at the bottom and thick near the top, so the
+ * hair-skin boundary shows (a solid grey patch read as a cap).
+ */
+function stubble(c: HeadCtx, low: Edge, high: Edge, id: string): HeadPiece[] {
+  const { h, mk } = c;
+  const role = colorOr(c, 'hair');
+  const out: HeadPiece[] = [];
+  // the upper sides: a soft tint without an outline, so the fade has a body, not just dots
+  const midEdge: Edge = high.map(([l]) => [l, edgeLat(low, l) * 0.4 + edgeLat(high, l) * 0.6] as const);
+  projectPatch(h, { lon: 'full', edge: midEdge, side: 'above', scale: 1.008 }, 'front').forEach((pts, i) =>
+    out.push({ prim: mk('fill', pts, `${id}.tint${i ? '.' + i : ''}`, { role, opacity: 0.22 }), rank: 38.5 }),
+  );
+  const lonStep = 6;
+  for (let i = 0; i * lonStep < 360; i++) {
+    const lon = -180 + i * lonStep;
+    const a = edgeLat(low, lon);
+    const b = edgeLat(high, lon) + 2;
+    const rows = Math.max(1, Math.round((b - a) / 4.5));
+    for (let j = 0; j < rows; j++) {
+      const t = (j + 0.5) / rows;
+      if (hash01(i, j) > 0.1 + 0.75 * t * t) continue;
+      const jl = lon + (hash01(j, i) - 0.5) * lonStep * 0.8;
+      const lat = a + (b - a) * t + (hash01(i + 7, j) - 0.5) * 2.5;
+      const q = hp(h, sph(h, jl, lat, 1.01));
+      if (q.d < 0.1 * h.r) continue;
+      const rr = (0.014 + 0.008 * t) * h.r;
+      out.push({ prim: mk('fill', ellipsePts(q.p[0], q.p[1], rr * Math.max(0.5, Math.abs(q.c)), rr, 6), `${id}.${i}.${j}`, { role }), rank: 39 });
+    }
+  }
+  return out;
+}
 
 /** A closed outline with scalloped radius (curly volume). */
 function blob(cx: number, cy: number, rx: number, ry: number, bumps: number, amp: number, n = 56): Pt[] {
@@ -151,7 +237,7 @@ function sheet(c: HeadCtx, o: SheetOpts, id: string): HeadPiece[] {
       const t = i / (lines + 1);
       const p0 = viewToScreen(h, [L[3]![0] + (R[3]![0] - L[3]![0]) * t, L[3]![1], 0]);
       const p1 = viewToScreen(h, [a[0] + span * t, a[1] - 0.06 * h.r, 0]);
-      out.push({ prim: mk('line', [p0, p1], `${id}.strand.${i}`, { closed: false, weight: 0.55 }), rank: 39.5 });
+      out.push(detailLine(c, [p0, p1], role, `${id}.strand.${i}`, 39.5, 0.55));
     }
   }
   return out;
@@ -220,8 +306,20 @@ const cap = (c: HeadCtx, edge: Edge, scale: number, id = 'hair.cap', rank = 40, 
   patchPieces(c, { lon: 'full', edge, side: 'above', scale, ...(tuft ? { tuft } : {}) }, id, rank, role ?? colorOr(c, 'hair'));
 
 const longHair = (o: SheetOpts, edge: Edge, scale: number, tuft?: Patch['tuft']): PartDef => ({
-  head: (c) => [...sheet(c, o, 'hair.long'), ...cap(c, edge, scale, 'hair.cap', 40, tuft)],
+  head: (c) => [...sheet(c, o, 'hair.long'), ...cap(c, edge, scale, 'hair.cap', 40, tuft), ...(o.tips === 'braids' || o.tips === 'locs' ? partings(c, edge, scale) : [])],
 });
+
+/** Braids and locs: the rows they grow from, crown to nape, on the back of the cap. */
+function partings(c: HeadCtx, edge: Edge, scale: number): HeadPiece[] {
+  const role = colorOr(c, 'hair');
+  const out: HeadPiece[] = [];
+  if (Math.abs(c.h.yaw) < 60) return out; // the front shows the hairline, not the rows
+  for (const lon of [110, 135, 160, 180, -160, -135, -110]) {
+    const path: [number, number][] = [[lon * 0.3, 78], [lon * 0.8, 50], [lon, edgeLat(edge, lon) + 6]];
+    surfRuns(c, path, scale + 0.01, 0.15).forEach((pts, i) => out.push(detailLine(c, pts, role, `hair.parting.${lon}${i ? '.' + i : ''}`, 41, 0.5)));
+  }
+  return out;
+}
 
 /** Fabric over the shoulders under a hijab: neck, shoulders and the top of the chest. */
 function drape(c: BodyCtx, id: string): Item[] {
@@ -255,8 +353,18 @@ export const HAIR: Record<string, PartDef> = {
   'hair.puff': {
     head: (c) => {
       const at: Vec3 = [0, -1.02 * c.h.ry, -0.35 * c.h.r];
-      const b = ball(c, at, 0.66, 0.6, 'hair.puff', 14, 0.07);
-      return [...cap(c, PULLED_BACK, 1.05, 'hair.cap', 40, { amp: 0.03, period: 8 }), b, ...(b.behind ? [] : curls(c, at, 0.66, 0.6, 'hair.puff', 6, 45.5))];
+      const b = ball(c, at, 0.68, 0.62, 'hair.puff', 22, 0.08);
+      // coily hair pulled back: a bumpy hairline and curl marks on the cap, so it never reads as a hat
+      const role = colorOr(c, 'hair');
+      const marks: HeadPiece[] = [];
+      CAP_CURLS.forEach(([lon, lat], i) => {
+        const q = hp(c.h, sph(c.h, lon, lat, 1.07));
+        if (q.d < 0.2 * c.h.r) return;
+        const s = 0.075 * c.h.r;
+        const a0 = 200 + ((i * 53) % 80);
+        marks.push(detailLine(c, ellipsePts(q.p[0], q.p[1], s * Math.max(0.45, Math.abs(q.c)), s * 0.8, 6, a0, a0 + 190), role, `hair.cap.curl.${i}`, 41, 0.5));
+      });
+      return [...cap(c, scallop(PULLED_BACK, 30, 4), 1.06, 'hair.cap', 40, { amp: 0.06, period: 7 }), ...marks, b, ...(b.behind ? [] : curls(c, at, 0.68, 0.62, 'hair.puff', 8, 45.5))];
     },
   },
   'hair.braids': longHair({ top: -0.1, len: 2.7, rad: 1.08, flare: 0.08, tips: 'braids' }, LONG_CAP, 1.06),
@@ -267,10 +375,7 @@ export const HAIR: Record<string, PartDef> = {
   'hair.curlybob': longHair({ top: -0.2, len: 0.95, rad: 1.24, flare: 0.12, tips: 'curly' }, BANGS, 1.16, { amp: 0.06, period: 9 }),
   'hair.pixie': { head: (c) => cap(c, PIXIE, 1.09, 'hair.cap', 40, { amp: 0.035, period: 10 }) },
   'hair.fade': {
-    head: (c) => [
-      ...patchPieces(c, { lon: 'full', edge: FADE_SIDES, side: 'above', scale: 1.015 }, 'hair.sides', 39, colorOr(c, 'hair'), false).map((p) => ({ ...p, prim: { ...p.prim, opacity: 0.3, weight: 0.5 } })),
-      ...cap(c, HIGH_TOP, 1.12, 'hair.cap', 40, { amp: 0.03, period: 7 }),
-    ],
+    head: (c) => [...stubble(c, FADE_SIDES, HIGH_TOP, 'hair.sides'), ...cap(c, HIGH_TOP, 1.12, 'hair.cap', 40, { amp: 0.03, period: 7 })],
   },
   'hair.buzz': {
     head: (c) => patchPieces(c, { lon: 'full', edge: NATURAL, side: 'above', scale: 1.02 }, 'hair.cap', 40, colorOr(c, 'hair')).map((p) => ({ ...p, prim: { ...p.prim, opacity: 0.55 } })),
@@ -310,10 +415,14 @@ export const HAIR: Record<string, PartDef> = {
       const role = colorOr(c, 'accent');
       const out = patchPieces(c, { lon: 'full', edge: TURBAN, side: 'above', scale: 1.17 }, 'turban', 47, role);
       out.push(ball(c, [0, -0.88 * c.h.ry, -0.05 * c.h.r], 1.05, 0.55, 'turban.top', 0, 0, role, -0.3));
-      // the crossing folds at the front
-      out.push(...surfLine(c, [[-75, 18], [-35, 34], [0, 50]], 1.18, 'turban.fold.R', 48));
-      out.push(...surfLine(c, [[75, 18], [35, 34], [0, 50]], 1.18, 'turban.fold.L', 48));
-      out.push(...surfLine(c, [[-60, 32], [-20, 48], [20, 60]], 1.17, 'turban.fold.top', 48));
+      // wrapped layers: each one runs from the back up and round to cross its partner in a V
+      // over the forehead, so the cloth reads in every view (light folds on dark cloth)
+      for (let k = 0; k < 4; k++) {
+        for (const sd of [-1, 1] as const) {
+          const path: [number, number][] = [[0, 16 + 12 * k], [sd * 40, 26 + 10 * k], [sd * 95, 30 + 8 * k - 6], [sd * 140, 22 + 7 * k - 12], [sd * 180, 18 + 6 * k - 14]];
+          surfRuns(c, path, 1.19).forEach((pts, i) => out.push(detailLine(c, pts, role, `turban.fold.${k}.${sd < 0 ? 'R' : 'L'}${i ? '.' + i : ''}`, 48)));
+        }
+      }
       return out;
     },
   },
@@ -322,7 +431,7 @@ export const HAIR: Record<string, PartDef> = {
       const role = colorOr(c, 'accent');
       const out = patchPieces(c, { lon: 'full', edge: BEANIE, side: 'above', scale: 1.14 }, 'beanie', 47, role);
       const fold: [number, number][] = [];
-      for (let lon = -100; lon <= 100; lon += 20) fold.push([lon, edge(BEANIE, lon) + 13]);
+      for (let lon = -100; lon <= 100; lon += 20) fold.push([lon, edgeLat(BEANIE, lon) + 13]);
       // the cuff line, wherever it faces the viewer
       const q = fold.map(([lon, lat]) => hp(c.h, sph(c.h, lon, lat, 1.145)));
       const vis = q.filter((p) => p.d > 0.05 * c.h.r);
@@ -378,16 +487,3 @@ export const HAIR: Record<string, PartDef> = {
     },
   },
 };
-
-function edge(e: Edge, lon: number): number {
-  for (let i = 1; i < e.length; i++) {
-    const [x1, y1] = e[i]!;
-    if (lon <= x1) {
-      const [x0, y0] = e[i - 1]!;
-      return y0 + ((y1 - y0) * (lon - x0)) / (x1 - x0 || 1);
-    }
-  }
-  return e[e.length - 1]![1];
-}
-
-

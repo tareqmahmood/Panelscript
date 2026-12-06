@@ -15,7 +15,7 @@ import type { Pt } from '../../core/geom.ts';
 import { ellipsePts, rectPts } from '../../core/geom.ts';
 import { mulberry32, seedOf } from '../../core/prng.ts';
 import type { Camera, ShotSize } from './camera.ts';
-import { avoidWorld, boxesOverlap, clipBelow, detail, E, emit, FAR, MID, NEAR, P, R, SKIES, T } from './draw.ts';
+import { avoidWorld, boxesOverlap, clipBelow, detail, E, emit, FAR, MID, NEAR, P, R, SKIES, surface, T } from './draw.ts';
 import type { Ctx, PanelBox } from './draw.ts';
 import type { PieceName, Place, Setting } from './settings.ts';
 
@@ -314,6 +314,7 @@ function counter(c: Ctx, x0: number, x1: number): void {
   emit(c, 'shape', R(c, x0, -58, x1, 0), 'wood', 'counter', { smooth: false, weight: NEAR, shade: true });
   for (let x = x0 + 58, i = 0; x < x1 - 10; x += 58, i++) emit(c, 'line', [P(c, x, -52), P(c, x, -6)], undefined, `counter.door.${i}`, { closed: false, smooth: false, weight: FAR });
   emit(c, 'shape', R(c, x0 - 6, -64, x1 + 6, -57), 'white', 'counter.top', { smooth: false, weight: NEAR });
+  surface(c, 'counter', x0 - 4, x1 + 4, -64);
   emit(c, 'shape', [P(c, x0 + 30, -64), P(c, x0 + 62, -64), P(c, x0 + 58, -84), P(c, x0 + 34, -84)], 'red', 'counter.pot', { weight: MID, shade: true });
   // wall cabinets above the counter
   // wall cabinets above the far end of the counter (clear of the window beside it)
@@ -322,6 +323,7 @@ function counter(c: Ctx, x0: number, x1: number): void {
 }
 
 function shelf(c: Ctx, x: number): void {
+  surface(c, 'shelf', x - 56, x + 56, -78);
   for (const [i, y] of [-128, -78].entries()) {
     emit(c, 'shape', R(c, x - 56, y, x + 56, y + 5), 'wood', `shelf.${i}`, { smooth: false, weight: MID });
     emit(c, 'line', [P(c, x - 44, y + 5), P(c, x - 44, y + 18), P(c, x - 32, y + 5)], undefined, `shelf.${i}.bracket.0`, { closed: false, smooth: false, weight: FAR });
@@ -374,6 +376,7 @@ function bed(c: Ctx, x: number): void {
   emit(c, 'shape', R(c, x - 96, -24, x + 96, -6), 'wood', 'bed.frame', { smooth: false, weight: NEAR });
   for (const s of [-1, 1]) emit(c, 'shape', R(c, x + s * 88 - 4, -8, x + s * 88 + 4, 0), 'wood', `bed.leg.${s}`, { smooth: false, weight: NEAR });
   emit(c, 'shape', R(c, x - 92, -46, x + 92, -24), 'white', 'bed.mattress', { smooth: false, weight: NEAR });
+  surface(c, 'bed', x - 92, x + 92, -46);
   const px = x > 0 ? x + 62 : x - 62;
   emit(c, 'shape', E(c, px, -52, 24, 10, 20), 'white', 'bed.pillow', { weight: MID });
   const bx0 = x > 0 ? x - 96 : x - 30, bx1 = x > 0 ? x + 30 : x + 96;
@@ -382,6 +385,7 @@ function bed(c: Ctx, x: number): void {
 
 function nightstand(c: Ctx, x: number, s: Setting): void {
   emit(c, 'shape', R(c, x - 22, -48, x + 22, 0), 'wood', 'nightstand', { smooth: false, weight: NEAR, shade: true });
+  surface(c, 'nightstand', x - 22, x + 22, -48);
   emit(c, 'line', [P(c, x - 22, -26), P(c, x + 22, -26)], undefined, 'nightstand.drawer', { closed: false, smooth: false, weight: FAR });
   emit(c, 'shape', T(c, [[x, -48], [x, -80]], 3), 'metal', 'nightstand.lamp.stem', { weight: MID });
   emit(c, 'shape', [P(c, x - 16, -78), P(c, x + 16, -78), P(c, x + 10, -104), P(c, x - 10, -104)], lampsOn(s) ? 'lamp' : 'white', 'nightstand.lamp.shade', { weight: MID });
@@ -418,6 +422,7 @@ function espressoBar(c: Ctx, x: number): void {
   const x0 = x - 110, x1 = x + 110;
   emit(c, 'shape', R(c, x0, -58, x1, 0), 'wood', 'bar', { smooth: false, weight: NEAR, shade: true });
   emit(c, 'shape', R(c, x0 - 6, -64, x1 + 6, -57), 'white', 'bar.top', { smooth: false, weight: NEAR });
+  surface(c, 'bar', x0, x1, -64);
   const mx = x - 40;
   emit(c, 'shape', R(c, mx - 34, -116, mx + 34, -64), 'metal', 'espresso', { smooth: false, weight: MID, shade: true });
   emit(c, 'shape', R(c, mx - 26, -108, mx + 26, -96), 'white', 'espresso.panel', { smooth: false, weight: FAR });

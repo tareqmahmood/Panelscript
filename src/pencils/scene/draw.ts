@@ -30,6 +30,24 @@ export interface Ctx {
   heads: readonly PanelBox[];
   /** Panel boxes balloons should keep clear of (lamp heads, clocks). */
   avoid: PanelBox[];
+  /** Tops of set pieces props can stand on (desk, counter, bench ...), in panel coordinates. */
+  surfaces?: Surface[];
+}
+
+/** A flat top a prop can stand on, in panel coordinates; `s` is the scale it was drawn at (panel px per world unit). */
+export interface Surface {
+  name: string;
+  x0: number;
+  x1: number;
+  y: number;
+  s: number;
+}
+
+/** Record a surface from world coordinates (its top edge at world y, from x0 to x1). */
+export function surface(c: Ctx, name: string, x0: number, x1: number, y: number): void {
+  const a = P(c, x0, y);
+  const b = P(c, x1, y);
+  (c.surfaces ??= []).push({ name, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y: a[1], s: c.cam.s });
 }
 
 export function bounds(pts: readonly Pt[]): { x0: number; y0: number; x1: number; y1: number } {

@@ -68,10 +68,19 @@ export interface EmotionBlock {
 
 export interface PropDef {
   id: Token;
+  /** `prop laptop side: <svg>` gives the profile drawing (drawn facing right). Default front. */
+  view?: 'front' | 'side';
+  /** `height 0.8`: natural height in head heights (default 0.6). */
+  height?: number;
+  /** `grip 50 80`: where the hand holds it, in the drawing's viewBox units (default: centre, a little low). */
+  grip?: [number, number];
   /** Raw `<svg ...>...</svg>` text exactly as written (may span lines); the Inker sanitises it. */
   svg: Token;
   loc: Loc;
 }
+
+/** `small` = 0.7, `large` = 1.4, or an explicit `size 0.5`: a multiplier on the prop's natural size. */
+export type SizeWord = 'small' | 'large';
 
 /** Where an item's vocabulary word came from. 'planned' = named in the design doc, not drawn yet. */
 export type Source = 'builtin' | 'script' | 'planned' | 'pack';
@@ -83,6 +92,8 @@ export type Item =
   | { kind: 'look'; toward?: 'left' | 'right' | 'front' | 'up' | 'down'; target?: Token; loc: Loc }
   /** `turn 30`, `head turn -40`, `wide 1`, `steam 0.6`, `forelimb.primary.upper 120`. */
   | { kind: 'raw'; channel: string; value: number; loc: Loc }
+  /** `holding coffee-mug`, `holding large trophy`, `holding phone size 0.8`. */
+  | { kind: 'hold'; prop: Token; sizeWord?: SizeWord; size?: number; loc: Loc }
   /** Unclassified (a diagnostic says why); kept so formatting never loses text. */
   | { kind: 'unknown'; text: string; loc: Loc };
 
@@ -110,7 +121,25 @@ export interface SfxBeat {
   loc: Loc;
 }
 
-export type Beat = CharacterBeat | CaptionBeat | SfxBeat;
+/**
+ * `prop laptop on desk`, `prop rubber-duck on desk, near mia, facing left, small`,
+ * `prop plant, near kenji` (floor), `prop rubber-duck off` (take it away).
+ * A placed prop stays in later panels of the same place until it is taken away or picked up.
+ */
+export interface PropBeat {
+  kind: 'prop';
+  prop: Token;
+  /** Surface word: desk, table, counter, bar, shelf, nightstand, bed, bench, floor. Default floor. */
+  on?: Token;
+  near?: Token;
+  facing?: 'left' | 'right';
+  sizeWord?: SizeWord;
+  size?: number;
+  off?: boolean;
+  loc: Loc;
+}
+
+export type Beat = CharacterBeat | CaptionBeat | SfxBeat | PropBeat;
 
 export type ShotSize = 'wide' | 'medium' | 'close-up' | 'extreme close-up';
 export type ShotAngle = 'low angle' | 'high angle';

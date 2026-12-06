@@ -4,14 +4,19 @@
  * Everything the engine can't draw yet becomes a warning, never an exception.
  */
 import { CAST, EMOTIONS, FACE_PARAM_NAMES, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
-import type { CastEntry, CharPlan, Setting } from '../pencils/index.ts';
-import type { CharacterBeat, EmotionBlock, Panel, Script } from '../script/index.ts';
+import type { CastEntry, CharPlan, PropPlacement, Setting } from '../pencils/index.ts';
+import type { CharacterBeat, EmotionBlock, Panel, Script, SizeWord } from '../script/index.ts';
+
+const SIZE: Record<SizeWord, number> = { small: 0.7, large: 1.4 };
+const sizeOf = (it: { sizeWord?: SizeWord; size?: number }): number => (it.sizeWord ? SIZE[it.sizeWord] : (it.size ?? 1));
 
 export interface PlannedPanel {
   panel: Panel;
   setting: Setting;
   chars: CharPlan[];
   subjects?: string[];
+  /** Props standing in the panel (placed here or earlier in the same place). */
+  props: PropPlacement[];
 }
 
 export interface Plan {
@@ -111,6 +116,8 @@ export function planScript(ast: Script): Plan {
   // a character with no pose keeps their base pose (sitting, standing) from their last panel in
   // the same place, so a reaction close-up doesn't stand them up
   const lastBase = new Map<string, string>();
+  // placed props stay where they were put, per place, until taken away or picked up
+  const placedBy = new Map<string, Map<string, PropPlacement>>();
   const panels = ast.panels.map((panel, pi): PlannedPanel => {
     // a panel without a setting stays where the last panel in the same style was (so a
     // flashback panel in another style doesn't drag the present-day scene along)
@@ -152,6 +159,7 @@ export function planScript(ast: Script): Plan {
           if (Object.keys(x.face).length) c.face = { ...c.face, ...x.face };
         }
         else if (it.kind === 'look') c.look = { toward: it.toward, target: it.target?.value };
+        else if (it.kind === 'hold') (c.hold ??= []).push({ prop: it.prop.value, size: sizeOf(it) });
         else if (it.kind === 'raw') {
           if (it.channel === 'turn') c.yaw = it.value;
           else if (it.channel === 'head turn') c.headYaw = it.value;
@@ -165,7 +173,24 @@ export function planScript(ast: Script): Plan {
       else if (!b.items.some((it) => it.kind === 'pose') && lastBase.has(key)) c.poses.unshift(lastBase.get(key)!);
       chars.push(c);
     }
-    return { panel, setting, chars, subjects: panel.subject ? [panel.subject.who.value] : undefined };
+    const placed = placedBy.get(setting.room) ?? new Map<string, PropPlacement>();
+    placedBy.set(setting.room, placed);
+    for (const p of placed.values()) p.explicit = false;
+    for (const b of panel.beats) {
+      if (b.kind !== 'prop') continue;
+      const id = b.prop.value;
+      placed.delete(id);
+      if (b.off) continue;
+      const pl: PropPlacement = { prop: id, size: sizeOf(b), explicit: true };
+      if (b.on) pl.on = b.on.value;
+      if (b.near) pl.near = b.near.value;
+      if (b.facing) pl.facing = b.facing;
+      placed.set(id, pl);
+    }
+    // a prop someone holds has been picked up
+    for (const c of chars) for (const h of c.hold ?? []) placed.delete(h.prop);
+    const props = [...placed.values()].map((p) => ({ ...p }));
+    return { panel, setting, chars, subjects: panel.subject ? [panel.subject.who.value] : undefined, props };
   });
   return { cast, order, panels, warnings };
 }

@@ -12,6 +12,7 @@ import { letter } from '../letterer/index.ts';
 import type { BalloonRequest, Box, Speaker } from '../letterer/index.ts';
 import { stageStrip } from '../pencils/index.ts';
 import type { StagedPanel } from '../pencils/index.ts';
+import { builtinProp, propBook } from '../props/index.ts';
 import { parse } from '../script/index.ts';
 import type { Diagnostic, Panel, Script } from '../script/index.ts';
 import { layoutStrip } from './layout.ts';
@@ -62,6 +63,8 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
   const stripStyle = book.get(opts.style ?? ast.style?.value ?? DEFAULT_STYLE);
   const plan = planScript(ast);
   warnings.push(...plan.warnings);
+  const propsOf = propBookFor(ast);
+  warnings.push(...propsOf.warnings);
   const people = plan.panels.map((pp) => (pp.subjects && pp.panel.shot.size.includes('close') ? pp.subjects.length : pp.chars.length));
   const layout = layoutStrip(ast.panels.map((p) => p.shot.size), { width: widthOf(opts), gutter: stripStyle.panel.gutter, title: !!ast.title?.value, people });
 
@@ -74,10 +77,11 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
       h: layout.panels[i]!.h,
       chars: pp.chars,
       subjects: pp.subjects,
-      lettered: pp.panel.beats.some((b) => b.kind !== 'character' || !!b.text) || !!pp.panel.subject?.text,
+      lettered: pp.panel.beats.some((b) => b.kind === 'caption' || b.kind === 'sfx' || (b.kind === 'character' && !!b.text)) || !!pp.panel.subject?.text,
+      props: pp.props,
     })),
     plan.cast,
-    { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale },
+    { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale, props: propsOf.props },
   );
 
   const defs = new Map<string, string>();
@@ -121,6 +125,24 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
   return { svg, diagnostics: [], warnings: dedupe(warnings) };
 }
 
+/** Prop drawings the script uses (built-ins, or the script's own drawing of that id). */
+function propBookFor(ast: Script): ReturnType<typeof propBook> {
+  const used = new Set<string>();
+  for (const p of ast.panels)
+    for (const b of [...(p.subject ? [p.subject] : []), ...p.beats]) {
+      if (b.kind === 'prop') used.add(b.prop.value);
+      else if (b.kind === 'character') for (const it of b.items) if (it.kind === 'hold') used.add(it.prop.value);
+    }
+  const defs = ast.props.map((d) => ({ id: d.id.value, svg: d.svg.value, view: d.view, height: d.height, grip: d.grip }));
+  const book = propBook(defs.filter((d) => used.has(d.id)));
+  for (const id of used) {
+    if (book.props.has(id) || defs.some((d) => d.id === id)) continue;
+    const b = builtinProp(id);
+    if (b) book.props.set(id, b);
+  }
+  return book;
+}
+
 function dedupe(list: string[]): string[] {
   return [...new Set(list)];
 }
@@ -153,6 +175,7 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
   const warnings: string[] = [];
   const parts: string[] = [`<rect width="${rect.w}" height="${rect.h}" fill="${style.color.palette.paper}"/>`];
   parts.push(`<g id="panel-${index + 1}-backdrop">${ink(st.backdrop, style, ctx)}</g>`);
+  if (st.props.length) parts.push(`<g id="panel-${index + 1}-props">${ink(st.props.flatMap((p) => p.prims), style, ctx)}</g>`);
   const labels: string[] = [];
   for (const c of st.characters) {
     parts.push(`<g id="panel-${index + 1}-${escapeXml(c.id)}">${ink(c.prims, style, ctx)}</g>`);
@@ -169,16 +192,18 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
   let order = 0;
   const beats = [...(panel.subject ? [panel.subject] : []), ...panel.beats];
   for (const b of beats) {
+    if (b.kind === 'prop') continue;
     if (b.kind === 'character') {
       if (b.text) requests.push({ kind: b.balloon ?? 'speech', who: b.who.value, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } });
     } else requests.push({ kind: b.kind, text: b.text.value, order: order++, loc: { line: b.text.loc.line, col: b.text.loc.col } });
   }
   const speakers: Record<string, Speaker> = {};
-  const avoid: Box[] = [...st.avoid];
+  const avoid: Box[] = [...st.avoid, ...st.props.map((p) => p.box)];
   const wideish = panel.shot.size === 'wide' || panel.shot.size === 'medium';
   for (const c of st.characters) {
     const a = c.anchors;
     speakers[c.id] = { id: c.id, mouth: a.mouth, mouthVisible: a.mouthVisible, headTop: a.headTop, faceBox: a.faceBox };
+    avoid.push(...(c.propBoxes ?? []));
     if (wideish) {
       const top = Math.min(a.headTop[1], a.head.cy - a.head.r);
       avoid.push({ x: a.head.cx - a.head.r * 1.15, y: top, w: a.head.r * 2.3, h: a.head.cy + a.head.r * 1.1 - top });

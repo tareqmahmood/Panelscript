@@ -13,6 +13,11 @@ export const PALETTE_ROLES = [
   'white', 'teal', 'mustard', 'navy', 'denim', 'brown', 'brown2', 'dark', 'red',
   'sky1', 'sky2', 'sky3', 'sun', 'hill', 'ground', 'wood', 'metal', 'leaf', 'trunk', 'lamp',
   'blush', 'mouth',
+  // natural hair colours (hair, beards, moustaches); dyed ones only when a script names them
+  'hair-black', 'hair-dark-brown', 'hair-brown', 'hair-auburn', 'hair-blonde', 'hair-grey', 'hair-white',
+  'hair-pink', 'hair-blue', 'hair-purple',
+  // light strand and fold lines on dark hair and cloth (braids, locs, turban folds), where ink would vanish
+  'sheen',
 ] as const;
 export type PaletteRole = (typeof PALETTE_ROLES)[number];
 export type Palette = Record<PaletteRole, Hex>;

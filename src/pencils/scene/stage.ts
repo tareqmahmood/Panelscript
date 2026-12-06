@@ -28,6 +28,10 @@ import { buildScenery } from './pieces.ts';
 import type { PanelBox } from './draw.ts';
 import type { Sitter } from './pieces.ts';
 import type { Setting } from './settings.ts';
+import type { PropAsset } from '../../props/index.ts';
+import { primsBox } from '../../props/index.ts';
+import { attachHeld, placeProps } from './props.ts';
+import type { HeldProp, PropPlacement, StagedProp } from './props.ts';
 
 export type CastEntry = ShorthandResult;
 
@@ -48,6 +52,8 @@ export interface CharPlan {
   speaks: boolean;
   /** Order of this character's first line in the panel (0 = speaks first). */
   firstLine?: number;
+  /** Props in hand (at most two). */
+  hold?: HeldProp[];
 }
 
 export interface PanelPlan {
@@ -60,6 +66,8 @@ export interface PanelPlan {
   subjects?: string[];
   /** Whether the panel has balloons or captions (close-ups without text frame tighter). */
   lettered?: boolean;
+  /** Props standing on surfaces or the floor. */
+  props?: PropPlacement[];
 }
 
 export interface StagedCharacter {
@@ -69,6 +77,8 @@ export interface StagedCharacter {
   /** Panel coordinates. */
   anchors: CharacterAnchors;
   placeholder?: { label: string; at: Pt };
+  /** Panel boxes of held props (balloons keep clear of them). */
+  propBoxes?: PanelBox[];
 }
 
 export interface StagedPanel {
@@ -77,6 +87,8 @@ export interface StagedPanel {
   /** Panel boxes balloons should keep clear of: key set pieces (lamp heads, clocks). */
   avoid: PanelBox[];
   characters: StagedCharacter[];
+  /** Props standing on set pieces or the floor, drawn after the backdrop and before the characters. */
+  props: StagedProp[];
   warnings: string[];
 }
 
@@ -85,6 +97,8 @@ export interface StageOptions {
   limbScale?: number;
   /** Order of first mention in the script (character ids). */
   order: readonly string[];
+  /** Prop drawings by id (built-ins and the script's own). */
+  props?: ReadonlyMap<string, PropAsset>;
 }
 
 interface Slot {
@@ -280,6 +294,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     slotsBy.set(key, layoutStage(st.ids, cast, st.setting, st.sitters));
   }
 
+  const deskRooms = new Set(plans.filter((p) => p.props?.some((q) => q.on === 'desk' || q.on === 'table')).map((p) => p.setting.room));
   const lastPartner = new Map<string, string>();
   return plans.map((plan) => {
     const warnings: string[] = [];
@@ -338,8 +353,8 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     };
     const headOf = (id: string): Pt => heads.get(id) ?? estimateHead(id);
 
-    const built = new Map<string, { b: BuiltCharacter; yaw: number }>();
-    const buildOne = (c: CharPlan): { b: BuiltCharacter; yaw: number } => {
+    const built = new Map<string, { b: BuiltCharacter; yaw: number; heldTop?: number }>();
+    const buildOne = (c: CharPlan): { b: BuiltCharacter; yaw: number; heldTop?: number } => {
       const e = cast[c.id];
       const x = xOf(c.id);
       const partner = partnerOf(c);
@@ -397,7 +412,13 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         limbScale: opts.limbScale,
       };
       if (sits(c)) o.seatY = plan.setting.seat.height;
-      return { b: safeBuild(e.spec, o, warnings, c.id), yaw: resolved };
+      const b = safeBuild(e.spec, o, warnings, c.id);
+      if (!c.hold?.length) return { b, yaw: resolved };
+      const held = attachHeld({
+        id: c.id, built: b, poses: o.poses ?? [], handed: e.spec.handed ?? 'R', yaw: resolved, headR: headR(e), hold: c.hold,
+        props: opts.props ?? new Map(), warnings,
+      });
+      return { b: held.built, yaw: resolved, heldTop: held.top };
     };
     const order = [...visible].sort((a, b) => Number(!!a.pointAt) - Number(!!b.pointAt) || rank(a.id) - rank(b.id));
     for (let pass = 0; pass < 2; pass++) {
@@ -416,14 +437,15 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
 
     // ---- camera
     const subjects: Subject[] = visible.map((c) => {
-      const { b, yaw } = built.get(c.id)!;
+      const { b, yaw, heldTop } = built.get(c.id)!;
       const x = xOf(c.id);
       const bx = boxOf(b.prims);
       const s = Math.sin((yaw * Math.PI) / 180);
       return {
         id: c.id,
         box: { x0: bx.x0 + x, x1: bx.x1 + x, y0: bx.y0, y1: bx.y1 },
-        headTop: b.anchors.headTop[1],
+        // a balloon or umbrella held over the head stays in a wide or medium frame
+        headTop: close || heldTop === undefined ? b.anchors.headTop[1] : Math.min(b.anchors.headTop[1], heldTop),
         head: { cx: b.anchors.head.cx + x, cy: b.anchors.head.cy, r: b.anchors.head.r },
         facing: Math.abs(s) < 0.3 || Math.abs(yaw) > 100 ? 0 : Math.sign(s),
       };
@@ -446,7 +468,9 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const top = Math.min(a.headTop[1], a.head.cy - r);
       return { x: a.head.cx - r * 1.3, y: top, w: r * 2.6, h: a.head.cy + r * 1.15 - top };
     });
-    const scenery = buildScenery({ setting: plan.setting, cam, sitters, deskX, shot: plan.shot.size, heads: headBoxes });
+    // once a prop stands on this room's desk, the desk's own mug is gone in every panel of the room
+    const deskProps = deskRooms.has(plan.setting.room) && plan.setting.pieces.includes('desk');
+    const scenery = buildScenery({ setting: plan.setting, cam, sitters, deskX, shot: plan.shot.size, heads: headBoxes, deskProps });
     const backdrop = scenery.prims;
 
     // ---- characters, back to front: earlier mentions first, pointers last so the gesture reads
@@ -459,13 +483,34 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       const anchors = mapAnchors(b.anchors, x, cam);
       const e = cast[c.id];
       const sc: StagedCharacter = { id: c.id, prims, anchors };
+      const held = prims.filter((p) => p.id?.startsWith(`${c.id}.prop.`));
+      if (held.length) {
+        const ids = [...new Set(held.map((p) => p.id!.split('.').slice(0, 3).join('.')))];
+        sc.propBoxes = ids.map((k) => primsBox(held.filter((p) => p.id!.startsWith(k + '.')))!).filter(Boolean);
+      }
       if (!e || e.kind === 'placeholder') {
         const bx = boxOf(prims);
         sc.placeholder = { label: `${c.id}: ${e ? e.rig : 'undefined'} (not drawn yet)`, at: [(bx.x0 + bx.x1) / 2, bx.y1 + 14] };
       }
       return sc;
     });
-    return { cam, backdrop, avoid: scenery.avoid, characters, warnings };
+    // ---- props standing on surfaces, clear of the characters
+    let props: StagedProp[] = [];
+    if (plan.props?.length) {
+      const people = characters.map((sc) => {
+        const bx = boxOf(sc.prims);
+        return {
+          id: sc.id, x: sc.anchors.head.cx, r: sc.anchors.head.r, facing: subjects.find((s) => s.id === sc.id)?.facing ?? 0,
+          box: { x: bx.x0, y: bx.y0, w: bx.x1 - bx.x0, h: bx.y1 - bx.y0 },
+        };
+      });
+      // a close-up shows the set from afar: only props placed in this very panel are worth drawing
+      const placements = close ? plan.props.filter((p) => p.explicit) : plan.props;
+      const r = placeProps({ placements, surfaces: scenery.surfaces, cam, people, props: opts.props ?? new Map(), key: plan.setting.room, warnings });
+      props = r.props;
+      backdrop.push(...r.tables);
+    }
+    return { cam, backdrop, avoid: scenery.avoid, characters, props, warnings };
   });
 }
 

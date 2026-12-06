@@ -5,11 +5,11 @@
  */
 import type {
   BalloonKind, Beat, CharacterBeat, CharacterDef, Diagnostic, EmotionBlock, Field, Loc, Panel, PoseBlock,
-  PropDef, Script, ShotAngle, ShotSize, StyleBlock, Token, Words,
+  PropBeat, PropDef, Script, ShotAngle, ShotSize, StyleBlock, Token, Words,
 } from './ast.ts';
 import { Diags, didYouMean, locAt, suggest } from './diag.ts';
-import { findTop, IDENT, splitItems, splitLines, words } from './lines.ts';
-import type { SrcLine } from './lines.ts';
+import { findTop, IDENT, NUMBER, splitItems, splitLines, words } from './lines.ts';
+import type { SrcLine, Tok } from './lines.ts';
 import { resolve } from './resolve.ts';
 import { BALLOON_VERBS, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
 
@@ -331,11 +331,17 @@ class Pass1 {
     const hw = words(content.slice(0, c < 0 ? content.length : c)).slice(1);
     const id = hw[0];
     if (c < 0 || !id) {
+      if (c < 0 && id && /\s(on|off|near)\b/i.test(content)) {
+        this.d.error('E-NOT-INDENTED', this.whole(L), 'placing a prop is a panel line',
+          `indent it under a panel with two spaces: '  ${content}'; a prop definition is 'prop ${id.value}: <svg ...>...</svg>'`);
+        return this.skipIndented(i + 1);
+      }
       this.d.error(c < 0 ? 'E-MISSING-COLON' : 'E-MISSING-ID', this.whole(L), "a prop is 'prop <id>: <svg ...>...</svg>'",
         `write 'prop ${id?.value ?? 'mug'}: <svg viewBox="0 0 100 100">...</svg>'`);
       return this.skipIndented(i + 1);
     }
     const valid = this.isIdent(L, id.value, id.start, 'prop name', 'prop mug: <svg>...</svg>');
+    const opts = this.propHeader(L, id.value, hw.slice(1));
     // find '<svg' on this line after the colon, or at the start of the next non-blank line
     let li = i;
     let col = content.toLowerCase().indexOf('<svg', c);
@@ -409,8 +415,112 @@ class Pass1 {
         "end the markup with '</svg>' before the next definition");
       next = k;
     }
-    if (valid) this.ast.props.push({ id: this.tok(L, id.value, id.start), svg: { value: svgText, loc }, loc: this.whole(L) } satisfies PropDef);
+    if (valid) this.ast.props.push({ id: this.tok(L, id.value, id.start), ...opts, svg: { value: svgText, loc }, loc: this.whole(L) } satisfies PropDef);
     return next;
+  }
+
+  /** Header words after a prop's id: `side`, `height 0.8`, `grip 50 80`. */
+  propHeader(L: SrcLine, id: string, hw: Tok[]): Pick<PropDef, 'view' | 'height' | 'grip'> {
+    const out: Pick<PropDef, 'view' | 'height' | 'grip'> = {};
+    const fix = `write 'prop ${id} [side] [height 0.8] [grip 50 80]: <svg ...>'`;
+    const num = (t: Tok | undefined): number | undefined => (t && NUMBER.test(t.value) ? Number(t.value) + 0 : undefined);
+    for (let k = 0; k < hw.length; ) {
+      const t = hw[k]!;
+      const w = t.value.toLowerCase();
+      if ((w === 'front' || w === 'side') && !out.view) {
+        out.view = w;
+        k++;
+      } else if (w === 'height' && out.height === undefined) {
+        const v = num(hw[k + 1]);
+        if (v === undefined || v <= 0 || v > 10) {
+          this.d.error('E-BAD-NUMBER', this.at(L, t.start, (hw[k + 1] ?? t).end), `'height' takes a number of head heights, more than 0 and at most 10`,
+            `write 'height 0.8' (a mug is about 0.4, a laptop 0.7, a person about 2.7)`);
+          k += v === undefined && hw[k + 1] && !NUMBER.test(hw[k + 1]!.value) ? 1 : 2;
+          continue;
+        }
+        out.height = v;
+        k += 2;
+      } else if (w === 'grip' && !out.grip) {
+        const x = num(hw[k + 1]);
+        const y = num(hw[k + 2]);
+        if (x === undefined || y === undefined) {
+          this.d.error('E-BAD-NUMBER', this.at(L, t.start, (hw[k + 2] ?? hw[k + 1] ?? t).end), "'grip' takes two numbers: where the hand holds the prop, in the drawing's viewBox units",
+            `write 'grip 50 80'`);
+          break;
+        }
+        out.grip = [x, y];
+        k += 3;
+      } else {
+        this.d.error('E-BAD-HEADER', this.at(L, t.start, hw[hw.length - 1]!.end), "a prop header is 'prop <id> [side] [height <n>] [grip <x> <y>]: <svg>'", fix);
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** An indented `prop <id> [on <surface>], [near <who>], [facing left|right], [small|large|size n]` or `prop <id> off`. */
+  propBeat(L: SrcLine, s: string, off: number): PropBeat | undefined {
+    const toks: Tok[] = [];
+    const re = /[^\s,]+/g;
+    re.lastIndex = 4;
+    for (let m = re.exec(s); m; m = re.exec(s)) toks.push({ value: m[0], start: m.index, end: m.index + m[0].length });
+    const at = (t: Tok, u: Tok = t) => this.at(L, off + t.start, off + u.end);
+    const example = "prop coffee-mug on desk, near mia, small";
+    let id: Tok | undefined;
+    const b: Omit<PropBeat, 'prop'> & { prop?: Token } = { kind: 'prop', loc: this.at(L, off, off + s.length) };
+    const sizeTaken = (t: Tok): boolean => {
+      if (b.sizeWord === undefined && b.size === undefined) return false;
+      this.d.error('E-TWO-SIZES', at(t), 'a prop takes one size', "keep one of 'small', 'large' or 'size <n>'");
+      return true;
+    };
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i]!;
+      const w = t.value.toLowerCase();
+      const next = toks[i + 1];
+      if (w === 'on' || w === 'near') {
+        if (!next || !IDENT.test(next.value) || IDENT.exec(next.value)![0] !== next.value) {
+          this.d.error('E-MISSING-VALUE', at(t, next ?? t), w === 'on' ? "'on' needs a surface" : "'near' needs a character",
+            w === 'on' ? "write 'on desk' (surfaces: desk, table, counter, bar, shelf, nightstand, bed, bench, floor)" : "write 'near mia'");
+          if (next) i++;
+          continue;
+        }
+        if (w === 'on') b.on = this.tok(L, next.value.toLowerCase(), off + next.start, off + next.end);
+        else b.near = this.tok(L, next.value, off + next.start, off + next.end);
+        i++;
+      } else if (w === 'facing') {
+        const v = next?.value.toLowerCase();
+        if (v !== 'left' && v !== 'right') {
+          this.d.error('E-MISSING-VALUE', at(t, next ?? t), "'facing' takes 'left' or 'right'", "write 'facing left'");
+          if (next) i++;
+          continue;
+        }
+        b.facing = v;
+        i++;
+      } else if (w === 'small' || w === 'large') {
+        if (!sizeTaken(t)) b.sizeWord = w;
+      } else if (w === 'size') {
+        if (!next || !NUMBER.test(next.value) || Number(next.value) <= 0 || Number(next.value) > 5) {
+          this.d.error('E-BAD-NUMBER', at(t, next ?? t), "'size' takes a multiplier more than 0 and at most 5", "write 'size 0.5' (half size) or 'size 2'");
+          if (next && NUMBER.test(next.value)) i++;
+          continue;
+        }
+        if (!sizeTaken(t)) b.size = Number(next.value) + 0;
+        i++;
+      } else if (w === 'off') b.off = true;
+      else if (!id && (w === 'a' || w === 'an' || w === 'the')) continue;
+      else if (!id && IDENT.exec(t.value)?.[0] === t.value) id = t;
+      else if (id && IDENT.exec(t.value)?.[0] === t.value && toks[i - 1] === id)
+        this.d.error('E-UNEXPECTED-TEXT', at(id, t), 'a prop name is one word', `write '${id.value}-${t.value}', e.g. '${example}'`);
+      else this.d.error('E-UNEXPECTED-TEXT', at(t), `'${t.value}' can't go here`, `a prop line is '${example}' or 'prop ${id?.value ?? 'coffee-mug'} off'`);
+    }
+    if (!id) {
+      this.d.error('E-MISSING-ID', this.at(L, off, off + Math.min(s.length, 4)), 'missing prop name', `write '${example}'`);
+      return undefined;
+    }
+    b.prop = this.tok(L, id.value, off + id.start, off + id.end);
+    if (b.off && (b.on || b.near || b.facing || b.sizeWord || b.size !== undefined))
+      this.d.error('E-UNEXPECTED-TEXT', b.loc, "'off' takes the prop away and takes no other options", `write 'prop ${id.value} off'`);
+    return b as PropBeat;
   }
 
   /** Report and skip indented lines (used after a broken prop). */
@@ -497,6 +607,7 @@ class Pass1 {
 
   /** A panel line: `who (items) [verb]: "text"`, `caption: "..."` or `sfx: "..."`. `off` = index of s in L.text. */
   beat(L: SrcLine, s: string, off: number): Beat | undefined {
+    if (/^prop(\s|$)/i.test(s)) return this.propBeat(L, s, off);
     const cap = /^(caption|sfx)\s*:/i.exec(s);
     if (cap) {
       const kind = cap[1]!.toLowerCase() as 'caption' | 'sfx';

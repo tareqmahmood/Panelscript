@@ -1,0 +1,19 @@
+title: Rubber Duck Debugging
+
+character priya: short, skin brown, long wavy black hair, cardigan, palette teal
+character kenji: average, slim, fair skin, fade, blazer, palette navy
+
+panel wide: office, night
+  priya (sitting, typing, tired 0.8): "Four hours. One bug."
+  prop rubber-duck on desk, near priya
+
+panel medium: office, night
+  priya (sitting, holding rubber-duck, curious 0.6, tired 0.4): "Okay, duck. We load the config..."
+
+panel medium: office, night
+  priya (sitting, holding rubber-duck, horrified): "...AFTER we read it."
+  sfx: "SQUEAK"
+
+panel wide: office, night
+  kenji (standing, holding coffee-to-go, surprised): "You fixed it?"
+  priya (sitting, arms raised, holding rubber-duck, joyful): "HE fixed it."

@@ -36,6 +36,9 @@ const MOUSTACHE: Record<string, { top: Pt[]; bot: Pt[] }> = {
   // a full, rounded "chevron" with tips at the mouth corners
   full: { top: [[-0.3, 0.5], [-0.24, 0.4], [-0.1, 0.355], [0, 0.375]], bot: [[-0.2, 0.47], [-0.08, 0.455], [0, 0.465]] },
 };
+/** Beards and moustaches take the hair colour unless the part names its own ("grey beard"). */
+const facialRole = (c: HeadCtx): string => (typeof c.part.params?.color === 'string' ? c.part.params.color : c.color('hair'));
+
 function moustache(c: HeadCtx, id: string, kind: keyof typeof MOUSTACHE): HeadPiece[] {
   const { h, mk } = c;
   const eh = eyeHead(h);
@@ -54,7 +57,7 @@ function moustache(c: HeadCtx, id: string, kind: keyof typeof MOUSTACHE): HeadPi
   const botR = half(shape.bot, true);
   const mirror = (pts: Pt[]): Pt[] => pts.map(([u, v]) => [-u, v] as Pt);
   const uv: Pt[] = [...topR, ...mirror([...topR].reverse()).slice(1), ...mirror(botR).filter((p) => p[0] !== 0), ...[...botR].reverse()];
-  return [{ prim: mk('shape', mapFace(eh, uv, true, 0.04), id, { role: c.color('hair'), shade: true }), rank: 12 }];
+  return [{ prim: mk('shape', mapFace(eh, uv, true, 0.04), id, { role: facialRole(c), shade: true }), rank: 12 }];
 }
 
 const CORE: Record<string, PartDef> = {
@@ -96,7 +99,7 @@ const CORE: Record<string, PartDef> = {
   'beard.scruffy': {
     head: (c) => {
       const { h, mk } = c;
-      const role = c.color('hair');
+      const role = facialRole(c);
       const out = patchPieces(c, { lon: [-106, 106], edge: BEARD_EDGE, side: 'below', scale: 1.05, tuft: { amp: 0.05, period: 12 } }, 'beard', 10, role);
       out.push(...moustache(c, 'beard.mustache', 'scruffy'));
       return out;

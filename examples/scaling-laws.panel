@@ -1,0 +1,61 @@
+title: Scaling Laws
+
+character diego: average, broad, skin tan, locs, moustache, t-shirt, palette red
+character noor: average, skin olive, hijab, palette navy
+
+prop gpu height 0.62 grip 80 54:
+  <svg viewBox="0 0 160 64">
+    <rect x="16" y="50" width="96" height="9" fill="#dcae52"/>
+    <rect x="4" y="6" width="152" height="46" rx="6" fill="#2c2f36"/>
+    <circle cx="48" cy="29" r="18" fill="#9db8d6"/>
+    <circle cx="112" cy="29" r="18" fill="#9db8d6"/>
+    <path d="M48 12 V46 M31 29 H65 M112 12 V46 M95 29 H129" fill="none" stroke="#23262b" stroke-width="2"/>
+    <circle cx="48" cy="29" r="5" fill="#c8553d"/>
+    <circle cx="112" cy="29" r="5" fill="#c8553d"/>
+    <rect x="0" y="2" width="9" height="58" rx="2" fill="#dcdcdc"/>
+  </svg>
+
+prop burning-gpu height 1.3:
+  <svg viewBox="0 0 160 134">
+    <path d="M22 76 C8 50 30 40 26 14 C44 30 52 44 50 76 Z" fill="#c8553d"/>
+    <path d="M58 76 C44 40 72 30 76 0 C98 26 104 50 96 76 Z" fill="#c8553d"/>
+    <path d="M104 76 C98 52 118 44 120 22 C138 42 146 58 138 76 Z" fill="#c8553d"/>
+    <path d="M66 76 C60 56 76 46 78 30 C90 46 92 60 88 76 Z" fill="#e8c040"/>
+    <path d="M30 76 C26 62 34 56 34 44 C44 56 44 66 42 76 Z" fill="#e8c040"/>
+    <rect x="16" y="120" width="96" height="9" fill="#dcae52"/>
+    <rect x="4" y="76" width="152" height="46" rx="6" fill="#2c2f36"/>
+    <circle cx="48" cy="99" r="18" fill="#9db8d6"/>
+    <circle cx="112" cy="99" r="18" fill="#9db8d6"/>
+    <path d="M48 82 V116 M31 99 H65 M112 82 V116 M95 99 H129" fill="none" stroke="#23262b" stroke-width="2"/>
+    <rect x="0" y="72" width="9" height="58" rx="2" fill="#dcdcdc"/>
+  </svg>
+
+prop fire-extinguisher height 0.95 grip 40 12:
+  <svg viewBox="0 0 90 140">
+    <path d="M40 24 C72 16 84 36 80 60" fill="none" stroke="#2c2f36" stroke-width="6"/>
+    <path d="M75 58 L86 58 L84 72 L77 72 Z" fill="#2c2f36"/>
+    <rect x="20" y="30" width="40" height="106" rx="16" fill="#c8553d"/>
+    <rect x="30" y="16" width="20" height="16" fill="#2c2f36"/>
+    <path d="M24 16 L58 8" fill="none" stroke="#2c2f36" stroke-width="5"/>
+    <rect x="25" y="62" width="30" height="30" rx="3" fill="#ffffff"/>
+  </svg>
+
+panel wide: server room
+  diego (standing, holding gpu, joyful): "We got a GPU!"
+  noor (standing, hands on hips, curious): "Just one?"
+
+panel medium: server room
+  noor (standing, arms crossed, annoyed)
+  diego (standing, pointing at noor, smug): "One BIG one. Training starts now."
+  prop gpu on table, near diego
+
+panel wide: server room
+  prop gpu off
+  prop burning-gpu on table, near diego
+  diego (standing, arms raised, joyful): "It's LEARNING!"
+  noor (standing, holding fire-extinguisher, horrified): "Learning WHAT?"
+  sfx: "FWOOMP"
+
+panel medium: server room
+  noor (standing, holding fire-extinguisher, tired)
+  diego (standing, shrugging, embarrassed): "Mostly fire."

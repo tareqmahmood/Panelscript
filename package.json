@@ -12,6 +12,7 @@
     "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/panelscript.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/",
+    "test:update": "UPDATE_SNAPSHOTS=1 node --test test/snapshot.test.ts",
     "render": "node scripts/render-examples.ts"
   },
   "devDependencies": {

@@ -20,7 +20,16 @@ import { unknown } from './vocab.ts';
 /** Skin tones dark enough that ink eye dots need a catchlight to stay legible. */
 export const DARK_SKIN: ReadonlySet<string> = new Set(['skin-brown', 'skin-deep']);
 
-const DEFAULT_COLORS: Record<ColorRole, string> = { skin: 'skin', hair: 'brown', top: 'teal', bottom: 'navy', shoes: 'dark', accent: 'mustard' };
+const DEFAULT_COLORS: Record<ColorRole, string> = { skin: 'skin', hair: 'hair-brown', top: 'teal', bottom: 'navy', shoes: 'dark', accent: 'mustard' };
+
+/**
+ * Hair used to take clothing roles ('brown', 'dark', 'red', ...), which spot styles turn into ink
+ * or the character's spot colour. Those names now mean the natural hair colour; dyed colours
+ * ('hair-pink', 'hair-blue', 'hair-purple') only come from an explicit choice.
+ */
+const LEGACY_HAIR: Readonly<Record<string, string>> = {
+  brown: 'hair-brown', brown2: 'hair-dark-brown', dark: 'hair-black', red: 'hair-auburn', mustard: 'hair-blonde', white: 'hair-white',
+};
 
 export interface BuiltCharacter {
   prims: Prim[];
@@ -101,7 +110,10 @@ function buildCanonical(
   const P = proportionsOf(spec);
   const rig = humanRig(P);
   const mk = maker(spec.id);
-  const color = (r: ColorRole) => spec.colors[r] ?? DEFAULT_COLORS[r];
+  const color = (r: ColorRole) => {
+    const c = spec.colors[r] ?? DEFAULT_COLORS[r];
+    return r === 'hair' ? (LEGACY_HAIR[c] ?? c) : c;
+  };
   const ls = opts.limbScale ?? 1;
   const limbW = P.limbW * ls;
   const legW = P.legW * ls;

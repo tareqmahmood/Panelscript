@@ -20,10 +20,22 @@ export type ShorthandItem = readonly string[];
 const CLOTHING_ROLES = ['teal', 'mustard', 'navy', 'denim', 'red', 'brown', 'brown2', 'dark', 'white'];
 const NON_HUMAN = ['cat', 'dog', 'robot', 'bird', 'ghost', 'quadruped', 'floater'];
 
-const HAIR_COLORS: Record<string, string> = {
-  brown: 'brown', brunette: 'brown', dark: 'brown2', black: 'dark', blonde: 'mustard', blond: 'mustard',
-  ginger: 'red', red: 'red', grey: 'white', gray: 'white', white: 'white', silver: 'white',
+/**
+ * Hair colour words -> palette roles. Natural colours by default; dyed ones (pink, blue, purple)
+ * only when the script writes them. Hair never takes the character's spot (clothing) colour.
+ */
+export const HAIR_COLORS: Readonly<Record<string, string>> = {
+  black: 'hair-black', jet: 'hair-black',
+  dark: 'hair-dark-brown',
+  brown: 'hair-brown', brunette: 'hair-brown', chestnut: 'hair-brown',
+  auburn: 'hair-auburn', red: 'hair-auburn', ginger: 'hair-auburn', redhead: 'hair-auburn', copper: 'hair-auburn',
+  blonde: 'hair-blonde', blond: 'hair-blonde', golden: 'hair-blonde', sandy: 'hair-blonde', fair: 'hair-blonde',
+  grey: 'hair-grey', gray: 'hair-grey', silver: 'hair-grey',
+  white: 'hair-white', snowy: 'hair-white',
+  pink: 'hair-pink', blue: 'hair-blue', purple: 'hair-purple', violet: 'hair-purple', lilac: 'hair-purple',
 };
+/** Words that name a hair colour on their own (`blonde`, `ginger`), without the word "hair". */
+const HAIR_COLOR_NOUNS = new Set(['blonde', 'blond', 'brunette', 'redhead', 'ginger', 'auburn']);
 
 /** Skin tone words -> palette roles (light to deep). */
 export const SKIN_TONES: Readonly<Record<string, string>> = {
@@ -88,7 +100,7 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
   const base = CAST[id];
   const spec: CharacterSpec = base
     ? { ...base, colors: { ...base.colors }, parts: [...(base.parts ?? [])] }
-    : { id, build: 'average', colors: { skin: 'skin', hair: 'brown', top: 'teal', bottom: 'navy', shoes: 'dark' }, parts: [] };
+    : { id, build: 'average', colors: { skin: 'skin', hair: 'hair-brown', top: 'teal', bottom: 'navy', shoes: 'dark' }, parts: [] };
   const parts = spec.parts!;
   let topSet = false;
   let hairColorSet = false;
@@ -134,11 +146,13 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
       continue;
     }
     if (has('beard') || has('bearded') || has('stubble')) {
-      addPart(parts, 'beard.scruffy');
+      const col = colorOfWords(words); // "grey beard": its own colour; the hair colour otherwise
+      addPart(parts, 'beard.scruffy', col ? { color: col } : undefined);
       continue;
     }
     if (has('moustache') || has('mustache')) {
-      addPart(parts, 'moustache');
+      const col = colorOfWords(words); // "grey beard": its own colour; the hair colour otherwise
+      addPart(parts, 'moustache', col ? { color: col } : undefined);
       continue;
     }
     if (has('glasses') || has('specs') || has('spectacles')) {
@@ -201,6 +215,13 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
       spec.colors.bottom = colorWord(words) ?? (has('jeans') ? 'denim' : spec.colors.bottom ?? 'navy');
       continue;
     }
+    // a colour on its own ("blonde", "ginger") recolours the hair, like "blonde hair"
+    const named = words.filter((w) => !FILLER.has(w));
+    if (named.length && named.some((w) => HAIR_COLOR_NOUNS.has(w)) && named.every((w) => HAIR_COLORS[w])) {
+      if (!parts.some((p) => p.kind.startsWith('hair.'))) setHair(parts, 'hair.shaggy');
+      if (hairColor(words, spec)) hairColorSet = true;
+      continue;
+    }
     const hairType = HAIR_TYPES.find(([t]) => t(has));
     if (hairType) {
       const [, kind] = hairType;
@@ -208,6 +229,8 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
       const colourOnly = kind === 'hair.shaggy' && !has('shaggy') && !has('scruffy') && !has('messy') && !has('curly') && parts.some((p) => p.kind.startsWith('hair.'));
       if (!colourOnly) setHair(parts, kind);
       if (hairColor(words, spec)) hairColorSet = true;
+      const odd = words.find((w) => CLOTHING_ROLES.includes(w) && !HAIR_COLORS[w]);
+      if (odd) warnings.push(`character '${id}': '${odd}' is not a hair colour (try black, dark brown, brown, red, blonde, grey, white; dyed: pink, blue, purple)`);
       continue;
     }
     const rest = words.filter((w) => !FILLER.has(w));
@@ -223,7 +246,7 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[]): 
     spec.build = kid || shapes.length ? { ...(kid ? KID : {}), ...over, base } : base;
   }
   // older characters go grey unless the script gives a hair colour
-  if (shapes.includes('elderly') && !hairColorSet) spec.colors.hair = 'white';
+  if (shapes.includes('elderly') && !hairColorSet) spec.colors.hair = 'hair-grey';
   // Clothes read better when top and bottom differ.
   if (topSet && spec.colors.top === spec.colors.bottom) spec.colors.bottom = spec.colors.top === 'navy' ? 'brown2' : 'navy';
   return { kind: 'human', spec, warnings };
@@ -234,12 +257,16 @@ function setHair(parts: PartSpec[], kind: string | null): void {
   if (kind) parts.unshift({ kind });
 }
 
+/** The hair colour an item names ("dark brown" = dark brown, "light brown" = brown), if any. */
+function colorOfWords(words: readonly string[]): string | undefined {
+  if (words.includes('dark') && (words.includes('brown') || words.includes('brunette'))) return 'hair-dark-brown';
+  let role: string | undefined;
+  for (const w of words) if (HAIR_COLORS[w]) role = HAIR_COLORS[w];
+  return role;
+}
+
 function hairColor(words: readonly string[], spec: CharacterSpec): boolean {
-  let set = false;
-  for (const w of words)
-    if (HAIR_COLORS[w]) {
-      spec.colors.hair = HAIR_COLORS[w];
-      set = true;
-    }
-  return set;
+  const role = colorOfWords(words);
+  if (role) spec.colors.hair = role;
+  return !!role;
 }

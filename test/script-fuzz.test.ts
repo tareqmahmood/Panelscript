@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mulberry32, seedOf } from '../src/core/prng.ts';
 import { format, parse, stripLocations } from '../src/script/index.ts';
 
-const EXAMPLES = ['sunday-scaries', 'deadline', 'the-first-bike', 'firmware-update'].map((n) =>
+const EXAMPLES = ['sunday-scaries', 'deadline', 'the-first-bike', 'firmware-update', 'rubber-duck', 'scaling-laws'].map((n) =>
   readFileSync(join(process.cwd(), 'examples', `${n}.panel`), 'utf8'),
 );
 const NOISE = ['(', ')', '"', '\u201c', '\u201d', ':', ',', '\t', '  ', '#', ' # ', '<svg>', '</svg>', 'at ', '0.5', '-', '\r\n', '\n', 'panel', 'x'];
