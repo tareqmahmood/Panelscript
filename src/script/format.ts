@@ -38,7 +38,10 @@ export function format(ast: Script): string {
 }
 
 function items(ws: Words[]): string {
-  return ws.map((w) => w.words.join(' ')).join(', ');
+  // A part starting with a lone `#` must not follow a space, or it would re-parse as a comment.
+  return ws
+    .map((w) => w.words.join(' '))
+    .reduce((acc, t, i) => (i === 0 ? t : acc + (/^#(\s|$)/.test(t) ? ',' : ', ') + t), '');
 }
 function tail(ws: Words[]): string {
   return ws.length ? ' ' + items(ws) : '';

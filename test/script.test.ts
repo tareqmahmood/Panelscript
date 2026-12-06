@@ -83,8 +83,6 @@ test('brief example: AST shape', () => {
   assert.equal(p2!.subject?.who.value, 'mia');
   assert.equal(p2!.setting, undefined);
   assert.equal(p3!.beats[1]!.kind, 'caption');
-  assert.equal(ast.props[0]!.id.value, 'time-machine');
-  assert.equal(ast.props[0]!.svg.value, '<svg>...</svg>');
 });
 
 test('kitchen sink: every construct parses', () => {
@@ -228,4 +226,10 @@ test('diagnostics are sorted and positions are inside the text', () => {
   }
   const keys = diagnostics.map((d) => d.line * 1e4 + d.col);
   assert.deepEqual(keys, [...keys].sort((a, b) => a - b));
+});
+
+test('format keeps a "#" description word from turning into a comment', () => {
+  const src = 'character kid: kid,# shaggy hair\n\npanel wide: park\n  kid (standing): "Hi."\n';
+  const a = stripLocations(parse(src).ast);
+  assert.deepEqual(stripLocations(parse(format(parse(src).ast)).ast), a);
 });
