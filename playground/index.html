@@ -19,6 +19,19 @@
 </header>
 
 <main class="workspace">
+  <section class="pane output-pane" aria-label="Strip">
+    <div class="bar">
+      <p id="status" class="status" role="status"></p>
+      <div class="actions">
+        <button type="button" id="download-svg" disabled>Download SVG</button>
+        <button type="button" id="download-png" disabled>Download PNG</button>
+        <button type="button" id="copy-link">Copy link</button>
+      </div>
+    </div>
+    <div id="strip-box" class="strip-box">
+      <img id="strip" alt="Rendered comic strip">
+    </div>
+  </section>
   <section class="pane editor-pane" aria-label="Script">
     <div class="bar">
       <label for="script" class="label">Script</label>
@@ -35,19 +48,6 @@
     <ul id="diagnostics" class="diagnostics" aria-live="polite" hidden></ul>
   </section>
 
-  <section class="pane output-pane" aria-label="Strip">
-    <div class="bar">
-      <p id="status" class="status" role="status"></p>
-      <div class="actions">
-        <button type="button" id="download-svg" disabled>Download SVG</button>
-        <button type="button" id="download-png" disabled>Download PNG</button>
-        <button type="button" id="copy-link">Copy link</button>
-      </div>
-    </div>
-    <div id="strip-box" class="strip-box">
-      <img id="strip" alt="Rendered comic strip">
-    </div>
-  </section>
 </main>
 
 <section class="examples" aria-labelledby="examples-h">

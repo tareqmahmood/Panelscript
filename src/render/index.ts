@@ -4,9 +4,10 @@
  * are clipped by nested <svg> viewports (no clipPath, which resvg 2.6 can crash on).
  * Deterministic: the same input gives a byte-identical SVG.
  */
+import { glyph, glyphDef, glyphId, kernOf, UPM } from '../letterer/font.ts';
 import type { Prim } from '../core/prim.ts';
 import { seedOf } from '../core/prng.ts';
-import { createInkContext, DEFAULT_STYLE, FONT_STACKS, ink } from '../inker/index.ts';
+import { createInkContext, DEFAULT_STYLE, ink } from '../inker/index.ts';
 import type { ResolvedStyle } from '../inker/index.ts';
 import { letter, letteringHeight } from '../letterer/index.ts';
 import type { BalloonRequest, Box, Speaker } from '../letterer/index.ts';
@@ -121,9 +122,20 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   body.push(`<rect width="${layout.width}" height="${layout.height}" fill="${pal.paper}"/>`);
   if (layout.title && ast.title) {
     const t = layout.title;
-    body.push(
-      `<text x="${t.x}" y="${t.y}" font-family="${escapeXml(FONT_STACKS[stripStyle.type.family])}" font-size="${t.size}" font-weight="700" letter-spacing="0.5" fill="${pal.ink}">${escapeXml(ast.title.value.toUpperCase())}</text>`,
-    );
+    // Lettered as glyph paths like the balloons, so the title looks the same everywhere
+    // (an SVG shown as an <img> cannot use system fonts).
+    const k = t.size / UPM;
+    const gs = [...ast.title.value.toUpperCase()].map((ch) => glyph('bold', ch));
+    let x = 0;
+    let uses = '';
+    gs.forEach((g, i) => {
+      if (g.d) {
+        addDef(glyphDef(g));
+        uses += `<use href="#${glyphId(g)}" x="${Math.round(x)}"/>`;
+      }
+      x += g.adv + 0.5 / k + (i + 1 < gs.length ? kernOf(g, gs[i + 1]!) : 0);
+    });
+    body.push(`<g fill="${pal.ink}" transform="translate(${t.x} ${t.y}) scale(${k.toFixed(5)})">${uses}</g>`);
   }
   const borderCtx = createInkContext('sb');
   ast.panels.forEach((panel, i) => {
