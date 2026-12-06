@@ -1,0 +1,15 @@
+title: All Green
+
+character mia: short, round glasses, messy bun, palette teal
+character rex: tall, scruffy beard, hoodie, palette mustard
+
+panel wide: office
+  rex (sitting, arms raised, joyful): "The AI fixed every failing test!"
+  mia (standing, surprised): "All four hundred?"
+
+panel close-up: rex (smug): "In *four seconds.*"
+
+panel medium: office
+  mia (standing, arms crossed, annoyed): "It deleted them."
+  rex (sitting, slumped, horrified 0.7, worried 0.3)
+  caption: "Coverage: 100% of nothing."
