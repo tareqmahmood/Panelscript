@@ -215,18 +215,18 @@ panelscript check strip.panel                  # diagnostics only
 panelscript render strip.panel -o strip.svg    # writes the SVG and prints diagnostics
 panelscript render strip.panel --style retro
 ```
-Run it with `npx panelscript ...` when `panelscript` is installed in the project, or with
-`node node_modules/panelscript/bin/panelscript.js ...`. The published package is prebuilt. Inside
-the Panelscript repo, `bin/` and `dist/` are build outputs, so run `npm run build` after any
-change to `src/` (or a pull) before `node bin/panelscript.js`; or run the source directly with
-`node src/cli.ts` (Node 23.6 or later), which needs no build.
+Panelscript isn't on npm yet; run it from a clone of the repo
+(https://github.com/tareqmahmood/Panelscript). `bin/` and `dist/` are build outputs: run
+`npm ci && npm run build` once (and again after any change to `src/` or a pull), then
+`node bin/panelscript.js ...`. Or run the source directly with `node src/cli.ts` (Node 23.6 or
+later), which needs no build.
 
 `--width <px>` (or `width` in the API) only scales the picture: the strip is always laid out at
 1200 and the SVG is scaled, so every width shows the same layout, balloons and tails.
 
 Or use the API:
 ```ts
-import { renderScript } from 'panelscript';
+import { renderScript } from './dist/panelscript.js';   // in the repo, after npm run build
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
 ```
 

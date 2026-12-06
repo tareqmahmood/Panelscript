@@ -32,7 +32,7 @@ and they take the same pose names as cats. `pets` coats work on dogs too, and do
 ## Format
 
 ```ts
-import type { Pack } from 'panelscript';
+import type { Pack } from './dist/panelscript.js';  // not on npm yet: build from source
 
 export const myPack: Pack = {
   id: 'devrel',                       // lowercase; what `use:` names
@@ -71,7 +71,7 @@ export const myPack: Pack = {
 ## API
 
 ```ts
-import { renderScript, validatePack, BUILTIN_PACKS } from 'panelscript';
+import { renderScript, validatePack, BUILTIN_PACKS } from './dist/panelscript.js';  // not on npm yet: build from source
 
 const { issues } = validatePack(myPack);          // [] when valid; else { field, message, fix }
 const r = renderScript(text, { packs: [myPack] }); // the script still opts in with `use: devrel`

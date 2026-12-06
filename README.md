@@ -96,22 +96,28 @@ or download SVG/PNG. Everything runs in your browser. Locally: `npm run dev`.
   Comic Neue; balloons never cover faces and tails point at the speaker.
 - **Packs** – vocabulary as data (`use: office`): styles, characters, poses, emotions, props; see [docs/packs.md](docs/packs.md).
 
-## Install and use
+## Use it
+
+Not on npm yet: build from source. The easiest way to try it is the
+[playground](https://tareqmahmood.github.io/Panelscript/).
 
 ```
-npm install panelscript
+git clone https://github.com/tareqmahmood/Panelscript.git
+cd Panelscript
+npm ci            # dev tools only; install scripts are disabled
+npm run build     # dist/panelscript.js (library) and bin/panelscript.js (CLI)
 ```
 
 ```ts
-import { renderScript } from 'panelscript';
+import { renderScript } from './dist/panelscript.js';
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro' });
 ```
 
-Zero runtime dependencies; runs in browsers and Node 20+. The package also has a small CLI:
+Zero runtime dependencies; runs in browsers and Node 20+. The CLI:
 
 ```
-npx panelscript render strip.panel -o strip.svg [--style retro]   # write the SVG
-npx panelscript check strip.panel                                 # diagnostics only
+node bin/panelscript.js render strip.panel -o strip.svg [--style retro]   # write the SVG
+node bin/panelscript.js check strip.panel                                 # diagnostics only
 ```
 
 Diagnostics print as `file:line:col severity CODE: message (fix: ...)`, and the exit code is 1 when
@@ -119,14 +125,14 @@ the script has errors.
 
 ## Using with Claude Code
 
-The package ships a Claude Code skill in [`skill/panelscript/`](skill/panelscript/): `SKILL.md`
+The repo includes a Claude Code skill in [`skill/panelscript/`](skill/panelscript/): `SKILL.md`
 (the syntax, how to write a strip that lands, how to draw props, and the render, look, fix loop)
 and `reference.md` (every built-in word, generated from the source). To install it, copy the
 folder into your skills directory:
 
 ```
-cp -r node_modules/panelscript/skill/panelscript ~/.claude/skills/      # for you, everywhere
-cp -r node_modules/panelscript/skill/panelscript .claude/skills/        # for one project
+cp -r skill/panelscript ~/.claude/skills/              # for you, everywhere
+cp -r skill/panelscript /path/to/project/.claude/skills/  # for one project
 ```
 
 Then ask Claude for a comic. The skill teaches it to:
