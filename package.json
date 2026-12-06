@@ -54,6 +54,7 @@
     "test:update": "UPDATE_SNAPSHOTS=1 node --test test/snapshot.test.ts",
     "render": "node scripts/render-examples.ts",
     "gallery": "node scripts/gallery.ts",
+    "readme:images": "node scripts/readme-images.ts",
     "build:playground": "node scripts/build-playground.ts",
     "dev": "node scripts/build-playground.ts --serve",
     "skill:reference": "node scripts/gen-skill-reference.ts"

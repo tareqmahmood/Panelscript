@@ -37,6 +37,47 @@ rest: staging, seating, who faces whom, camera framing, balloon placement and ta
 
 More in [`examples/`](examples/).
 
+## Built in
+
+### Cast
+Eleven people ready to use by id (`mia (waving)`), plus cats, dogs and robots from a few words
+(`character pip: cat, ginger tabby`); see [docs/cast.md](docs/cast.md).
+
+![The built-in cast](docs/img/cast.png)
+
+### Characters turn
+Eight views plus a head turn, from the same character spec.
+
+![Mia in all eight views and a head turn](docs/img/turnaround.png)
+
+### Expressions
+Fourteen emotions that blend by weight (`horrified 0.6, amused 0.4`).
+
+![Head close-ups of the built-in emotions](docs/img/expressions.png)
+
+### Poses
+Body poses and gestures that combine (`sitting, slumped`, `standing, pointing at rex`).
+
+![The built-in poses](docs/img/poses.png)
+
+### Styles
+One panel in each built-in style, plus `noir` from the noir pack.
+
+![One panel in every style](docs/img/styles.png)
+
+### Props
+Twelve built-in props. A prop Claude draws as plain SVG goes through the Inker, which restrokes it
+and snaps it to the style's palette.
+
+![The built-in props and a drawn prop before and after inking](docs/img/props.png)
+
+### Settings
+A place and a time of day (`kitchen, night`); the set, sky and light follow.
+
+![Six settings](docs/img/settings.png)
+
+`npm run readme:images` regenerates these.
+
 ## Try it
 
 **[Open the playground](https://tareqmahmood.github.io/Panelscript/)**: edit a script and watch the

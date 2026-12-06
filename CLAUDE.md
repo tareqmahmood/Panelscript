@@ -85,6 +85,7 @@ strip in `test/fixtures/`. `examples/` holds only the 6 strips that are actually
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
   uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
+  It can also panic on a rendered strip nested in another `<svg>`; place strips in a translated `<g>`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 ## Milestones left
