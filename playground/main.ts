@@ -3,10 +3,15 @@
 // in the page, whatever a script's props contain.
 // Rendering is explicit (Render button or Ctrl/Cmd+Enter; also on load, gallery click and style
 // change): a render takes ~100 ms, so typing does no rendering work at all.
-// A carousel shows its slides in a row and downloads them as separate files; so does a book its pages.
+// A carousel shows its slides in a row and downloads them as separate files. A book shows one page
+// at a time (buttons, swipe, arrow keys): each page is drawn only when it is first shown (the
+// engine's `page` option, ~0.2-0.7 s a page instead of ~2 s for a whole book), the next one in idle
+// time, and the rest when the book is downloaded (one file per page).
 import { FORMATS, renderScript, builtinStyles } from '../src/index.ts';
-import type { Diagnostic, Format } from '../src/index.ts';
+import type { Diagnostic, Format, RenderOptions } from '../src/index.ts';
 import { decodeScript, encodeScript } from './share.ts';
+import { arrowDelta, bookKey, looksLikeBook, PageBook, swipeDelta } from './pager.ts';
+import type { PageEntry } from './pager.ts';
 
 interface Example { name: string; title: string; text: string }
 /** Injected at build time by scripts/build-playground.ts. */
@@ -36,11 +41,31 @@ const btnRender = $<HTMLButtonElement>('render');
 const btnSave = $<HTMLButtonElement>('save-script');
 const btnOpen = $<HTMLButtonElement>('open-script');
 const fileInput = $<HTMLInputElement>('open-file');
+const outputPane = $<HTMLElement>('output-pane');
+const bookBox = $<HTMLDivElement>('book');
+const pageImg = $<HTMLImageElement>('page');
+const btnPrev = $<HTMLButtonElement>('page-prev');
+const btnNext = $<HTMLButtonElement>('page-next');
+const pageLabel = $<HTMLSpanElement>('page-indicator');
 
 let lastSvg = '';
-/** The images to download: carousel slides, otherwise just the strip. */
+/** The images to download: carousel slides, otherwise just the strip (a book downloads its pages). */
 let lastSvgs: string[] = [];
 let slideUrls: string[] = [];
+/** The book on show: its pages (drawn on demand) and what to draw them from. Null for other formats. */
+interface Book {
+  pages: PageBook;
+  text: string;
+  opts: RenderOptions;
+  diagnostics: Diagnostic[];
+  title: string;
+}
+let book: Book | null = null;
+let pageUrl = '';
+/** Bumped by every page turn: a page that decodes after a later turn is not shown. */
+let pageSeq = 0;
+/** The page the latest turn is heading for (turns pile up while a page decodes). */
+let pageWanted: number | undefined;
 let lastTitle = 'panelscript';
 let stripUrl = '';
 let hashSeq = 0;
@@ -95,16 +120,17 @@ async function showSvg(svg: string, seq: number): Promise<boolean> {
   stripUrl = url;
   stripImg.hidden = false;
   slidesBox.hidden = true;
+  bookBox.hidden = true;
   return true;
 }
 
-/** Show carousel slides (or book pages) in a row, once they have all decoded. */
-async function showSlides(svgs: string[], seq: number, unit = 'Slide'): Promise<boolean> {
+/** Show carousel slides in a row, once they have all decoded. */
+async function showSlides(svgs: string[], seq: number): Promise<boolean> {
   const urls = svgs.map((svg) => URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
   const imgs = urls.map((url, i) => {
     const img = new Image();
     img.src = url;
-    img.alt = `${unit} ${i + 1} of ${urls.length}`;
+    img.alt = `Slide ${i + 1} of ${urls.length}`;
     img.setAttribute('role', 'listitem');
     return img;
   });
@@ -118,8 +144,148 @@ async function showSlides(svgs: string[], seq: number, unit = 'Slide'): Promise<
   slideUrls = urls;
   slidesBox.hidden = false;
   stripImg.hidden = true;
+  bookBox.hidden = true;
   return true;
 }
+
+// ---------- book: one page at a time ----------
+/** Draw one page of the book (synchronous: ~0.2-0.7 s) and keep it. */
+function drawPage(b: Book, page: number): PageEntry {
+  let entry: PageEntry;
+  try {
+    const r = renderScript(b.text, { ...b.opts, page });
+    entry = { svg: r.svg, warnings: r.warnings };
+  } catch (e) {
+    entry = { svg: '', warnings: [`page ${page}: internal error: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  b.pages.set(page, entry);
+  return entry;
+}
+
+/** Show a drawn page once it has decoded, unless another render or page turn came since. */
+async function showPage(b: Book, page: number, entry: PageEntry, seq: number, ps: number): Promise<boolean> {
+  const url = URL.createObjectURL(new Blob([entry.svg], { type: 'image/svg+xml' }));
+  const pre = new Image();
+  pre.src = url;
+  await pre.decode().catch(() => undefined);
+  if (seq !== renderSeq || ps !== pageSeq || book !== b) {
+    URL.revokeObjectURL(url);
+    return false;
+  }
+  pageImg.src = url;
+  pageImg.alt = `Page ${page} of ${b.pages.pages}`;
+  if (pageUrl) URL.revokeObjectURL(pageUrl);
+  pageUrl = url;
+  b.pages.current = page;
+  pageWanted = undefined;
+  bookBox.hidden = false;
+  stripImg.hidden = true;
+  slidesBox.hidden = true;
+  if (!busy) stripBox.classList.remove('busy');
+  updatePageNav();
+  // a new page starts at its top
+  stripBox.scrollTop = 0;
+  if (bookBox.getBoundingClientRect().top < 0) bookBox.scrollIntoView({ block: 'start' });
+  return true;
+}
+
+function updatePageNav(): void {
+  const b = book;
+  if (!b) return;
+  btnPrev.disabled = busy || !b.pages.canPrev;
+  btnNext.disabled = busy || !b.pages.canNext;
+  const label = b.pages.label();
+  if (pageLabel.textContent !== label) pageLabel.textContent = label;
+}
+
+/** Turn `delta` pages (drawing the page first if needed). Ignored during a render and past either end. */
+async function turnPage(delta: number): Promise<void> {
+  const b = book;
+  if (!b || busy || bookBox.hidden) return;
+  const from = pageWanted ?? b.pages.current;
+  const page = from + delta;
+  if (delta === 0 || page < 1 || page > b.pages.pages) return;
+  const seq = renderSeq;
+  const ps = ++pageSeq;
+  pageWanted = page;
+  let entry = b.pages.get(page);
+  let ms: number | undefined;
+  if (!entry) {
+    stripBox.classList.add('busy');
+    setStatus(`Rendering page ${page}\u2026`);
+    await nextPaint();
+    if (seq !== renderSeq || ps !== pageSeq || book !== b) return;
+    const t0 = performance.now();
+    entry = drawPage(b, page);
+    ms = Math.round(performance.now() - t0);
+    stripBox.classList.remove('busy');
+  }
+  if (!(await showPage(b, page, entry, seq, ps))) return;
+  showDiagnostics(b.diagnostics, b.pages.warnings());
+  if (ms !== undefined) setStatus(`Rendered page ${page} in ${ms} ms`);
+  schedulePrefetch();
+}
+
+const idle = (fn: () => void): void => {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 3000 });
+  else setTimeout(fn, 250);
+};
+
+/** Once the page on show has settled, draw the next one (or the previous) so turning to it is instant. */
+function schedulePrefetch(): void {
+  const b = book;
+  const seq = renderSeq;
+  const ps = pageSeq;
+  idle(() => {
+    if (book !== b || !b || seq !== renderSeq || ps !== pageSeq || busy) return;
+    const page = b.pages.prefetchTarget();
+    if (page === undefined) return;
+    drawPage(b, page);
+    showDiagnostics(b.diagnostics, b.pages.warnings());
+  });
+}
+
+/** Every page of the book, drawing the missing ones (a page per frame, so the status can say how far). */
+async function allPages(b: Book): Promise<string[] | null> {
+  const missing = b.pages.missing();
+  if (missing.length) {
+    const before = statusText;
+    const seq = renderSeq;
+    for (const [k, page] of missing.entries()) {
+      setStatus(`Rendering page ${page} for download (${k + 1} of ${missing.length})\u2026`);
+      await nextPaint();
+      if (seq !== renderSeq || book !== b) return null;
+      if (!b.pages.has(page)) drawPage(b, page);
+    }
+    showDiagnostics(b.diagnostics, b.pages.warnings());
+    setStatus(before);
+  }
+  return b.pages.all() ?? null;
+}
+
+btnPrev.addEventListener('click', () => void turnPage(-1));
+btnNext.addEventListener('click', () => void turnPage(1));
+// Left and right arrows turn pages while the strip side has focus (the editor keeps its arrows)
+outputPane.addEventListener('keydown', (e) => {
+  const d = arrowDelta(e.key, (e.target as HTMLElement).tagName, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey });
+  if (!d || !book || bookBox.hidden) return;
+  e.preventDefault();
+  void turnPage(d);
+});
+// Swipe left for the next page, right for the previous (touch-action: pan-y keeps vertical scrolling)
+let swipeFrom: { id: number; x: number; y: number } | null = null;
+bookBox.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || (e.target as HTMLElement).closest('button')) return;
+  swipeFrom = { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+bookBox.addEventListener('pointerup', (e) => {
+  const from = swipeFrom;
+  swipeFrom = null;
+  if (!from || from.id !== e.pointerId) return;
+  const d = swipeDelta(e.clientX - from.x, e.clientY - from.y);
+  if (d) void turnPage(d);
+});
+bookBox.addEventListener('pointercancel', () => (swipeFrom = null));
 
 const nextPaint = (): Promise<void> => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
 
@@ -136,9 +302,15 @@ function refreshEdited(): void {
   status.textContent = edited ? 'Edited: press Render to update' : statusText;
 }
 
-async function render(): Promise<void> {
+/**
+ * Render the editor's script. A book shows one page: `first` starts at page 1 (a new script: an
+ * example, a file, a link); `keep` stays on the page shown, if the book still has it (Render,
+ * Ctrl/Cmd+Enter, a style or format change while editing).
+ */
+async function render(at: 'keep' | 'first' = 'keep'): Promise<void> {
   const seq = ++renderSeq;
   busy = true;
+  updatePageNav();
   stripBox.classList.add('busy');
   btnRender.disabled = true;
   setStatus('Rendering\u2026');
@@ -153,8 +325,16 @@ async function render(): Promise<void> {
   let format: Format = 'strip';
   let diagnostics: Diagnostic[] = [];
   let warnings: string[] = [];
+  let pages = 1;
+  let page: number | undefined;
+  const opts: RenderOptions = { style: style || undefined, format: isFormat(fmt) ? fmt : undefined };
   try {
-    ({ svg, svgs, format, diagnostics, warnings } = renderScript(text, { style: style || undefined, format: isFormat(fmt) ? fmt : undefined }));
+    // a book: draw just the page to show
+    const want = at === 'first' ? 1 : (pageWanted ?? book?.pages.current ?? 1);
+    let r = renderScript(text, looksLikeBook(text, fmt) ? { ...opts, page: want } : opts);
+    // not a book after all (a carousel): draw every slide
+    if (r.page !== undefined && r.format !== 'book' && r.pages > 1) r = renderScript(text, opts);
+    ({ svg, svgs, format, diagnostics, warnings, pages, page } = r);
   } catch (e) {
     warnings = [`internal error: ${e instanceof Error ? e.message : String(e)}`];
     diagnostics = [{ severity: 'error', line: 1, col: 1, endCol: 1, code: 'internal', message: 'The renderer crashed on this script. Please report it.' }];
@@ -165,18 +345,37 @@ async function render(): Promise<void> {
   void updateHash(text);
   const errors = diagnostics.filter((d) => d.severity === 'error').length;
   let msg: string;
-  if (!errors && svg) {
+  if (!errors && svg && format === 'book') {
+    // a book: one page at a time, the others drawn when turned to
+    const pb = new PageBook(bookKey(text, style, fmt), pages, page ?? 1);
+    if (page !== undefined) pb.set(page, { svg, warnings });
+    else svgs.forEach((s, i) => pb.set(i + 1, { svg: s, warnings: i === 0 ? warnings : [] }));
+    const b: Book = { pages: pb, text, opts, diagnostics, title: titleOf(text) };
+    book = b;
     lastSvg = svg;
-    // a carousel's slides and a book's pages are shown in a row and downloaded one file each
-    const many = (format === 'carousel' || format === 'book') && svgs.length > 1;
+    lastSvgs = [];
+    lastTitle = b.title;
+    pageWanted = undefined;
+    const ps = ++pageSeq;
+    showDiagnostics(diagnostics, pb.warnings());
+    if (!(await showPage(b, pb.current, pb.get(pb.current)!, seq, ps))) return;
+    stripBox.classList.remove('stale');
+    msg = `Rendered page ${pb.current} of ${pages} in ${ms} ms`;
+    schedulePrefetch();
+  } else if (!errors && svg) {
+    lastSvg = svg;
+    // a carousel's slides are shown in a row and downloaded one file each
+    const many = format === 'carousel' && svgs.length > 1;
     lastSvgs = many ? svgs : [svg];
     lastTitle = titleOf(text);
-    if (!(await (many ? showSlides(svgs, seq, format === 'book' ? 'Page' : 'Slide') : showSvg(svg, seq)))) return;
+    if (!(await (many ? showSlides(svgs, seq) : showSvg(svg, seq)))) return;
+    book = null;
     stripBox.classList.remove('stale');
-    msg = `Rendered in ${ms} ms${many ? `: ${svgs.length} ${format === 'book' ? 'pages' : 'slides'}` : ''}`;
+    msg = `Rendered in ${ms} ms${many ? `: ${svgs.length} slides` : ''}`;
   } else if (!lastSvg && svg) {
     // No good render yet (e.g. a broken shared link): show the library's error sheet.
     if (!(await showSvg(svg, seq))) return;
+    book = null;
     stripBox.classList.remove('stale');
     msg = `${errors} error${errors === 1 ? '' : 's'}`;
   } else {
@@ -187,6 +386,7 @@ async function render(): Promise<void> {
   stripBox.classList.remove('busy');
   btnRender.disabled = false;
   btnSvg.disabled = btnPng.disabled = !lastSvg;
+  updatePageNav();
   setStatus(msg);
 }
 
@@ -280,14 +480,26 @@ function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** File names for the images: `title.svg`, or `title-1.svg`, `title-2.svg`, ... for carousel slides. */
-const names = (ext: string): string[] =>
-  lastSvgs.length > 1 ? lastSvgs.map((_s, i) => `${slug(lastTitle)}-${i + 1}.${ext}`) : [`${slug(lastTitle)}.${ext}`];
+/** File names for n images: `title.svg`, or `title-1.svg`, `title-2.svg`, ... for slides and pages. */
+const names = (ext: string, n: number): string[] =>
+  n > 1 ? Array.from({ length: n }, (_v, i) => `${slug(lastTitle)}-${i + 1}.${ext}`) : [`${slug(lastTitle)}.${ext}`];
+
+/** The images to download: every page of a book (drawing the missing ones), else the last render's. */
+async function imagesToDownload(): Promise<string[]> {
+  await renderIfEdited();
+  if (!book) return lastSvgs;
+  btnSvg.disabled = btnPng.disabled = true;
+  try {
+    return (await allPages(book)) ?? [];
+  } finally {
+    btnSvg.disabled = btnPng.disabled = !lastSvg;
+  }
+}
 
 btnSvg.addEventListener('click', async () => {
-  await renderIfEdited();
-  const files = names('svg');
-  lastSvgs.forEach((svg, i) => download(new Blob([svg], { type: 'image/svg+xml' }), files[i]!));
+  const svgs = await imagesToDownload();
+  const files = names('svg', svgs.length);
+  svgs.forEach((svg, i) => download(new Blob([svg], { type: 'image/svg+xml' }), files[i]!));
 });
 
 async function toPng(svg: string): Promise<Blob> {
@@ -315,11 +527,11 @@ async function toPng(svg: string): Promise<Blob> {
 }
 
 btnPng.addEventListener('click', async () => {
-  await renderIfEdited();
-  if (!lastSvgs.length) return;
+  const svgs = await imagesToDownload();
+  if (!svgs.length) return;
   try {
-    const files = names('png');
-    for (let i = 0; i < lastSvgs.length; i++) download(await toPng(lastSvgs[i]!), files[i]!);
+    const files = names('png', svgs.length);
+    for (let i = 0; i < svgs.length; i++) download(await toPng(svgs[i]!), files[i]!);
   } catch (e) {
     setStatus(`PNG export failed: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -339,7 +551,7 @@ fileInput.addEventListener('change', async () => {
   if (!f) return;
   editor.value = await f.text();
   editor.scrollTop = 0;
-  void render();
+  void render('first');
 });
 
 btnLink.addEventListener('click', async () => {
@@ -390,7 +602,7 @@ editor.addEventListener('keydown', (e) => {
 function loadExample(ex: Example): void {
   editor.value = ex.text;
   editor.scrollTop = 0;
-  void render();
+  void render('first');
   editor.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -401,6 +613,7 @@ for (const ex of EXAMPLES) {
   const img = document.createElement('img');
   img.src = `gallery/${ex.name}.png`; // small PNG made at build time; the script is inlined
   img.alt = '';
+  if (/^page\b/m.test(ex.text)) img.className = 'page'; // a book: show the top of page 1
   img.loading = 'lazy';
   img.decoding = 'async';
   const cap = document.createElement('span');
@@ -413,7 +626,7 @@ for (const ex of EXAMPLES) {
 }
 
 window.addEventListener('hashchange', async () => {
-  if (await loadFromHash()) void render();
+  if (await loadFromHash()) void render('first');
 });
 
 // ---------- start ----------
@@ -432,5 +645,5 @@ void (async () => {
     formatSel.value = 'mobile';
     phoneDefault = true;
   }
-  void render();
+  void render('first');
 })();

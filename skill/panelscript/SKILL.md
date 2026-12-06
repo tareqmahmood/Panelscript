@@ -279,6 +279,7 @@ Or use the API:
 import { renderScript } from '/home/you/.panelscript/dist/panelscript.js';   // absolute path; ~ doesn't work in imports
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
 const { svgs } = renderScript(text, { format: 'carousel' });   // one SVG per slide (or book page); svg is a contact sheet
+const { svg: page2, pages } = renderScript(text, { page: 2 });   // just page 2 of a book (faster); pages = how many
 ```
 
 **Read the diagnostics.** Each one is

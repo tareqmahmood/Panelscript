@@ -200,3 +200,39 @@ test('book cli: one file per page; another --format for a page script is an erro
   assert.equal(run('render', `${dir}/b.panel`, '-o', `${dir}/c.svg`, '--format', 'comic').status, 0);
   assert.ok(existsSync(`${dir}/c-2.svg`));
 });
+
+test('book render one page: byte-identical to that page of a full render (times logged)', () => {
+  for (const name of ['pride-and-tupperware', 'the-last-cookie']) {
+    const text = readStrip(name);
+    const t0 = Date.now();
+    const full = renderScript(text);
+    const fullMs = Date.now() - t0;
+    assert.equal(full.format, 'book');
+    assert.equal(full.pages, full.svgs.length);
+    assert.ok(full.pages >= 2, `${name} has ${full.pages} pages`);
+    assert.equal(full.page, undefined);
+    const times: string[] = [];
+    for (let p = 1; p <= full.pages; p++) {
+      const t1 = Date.now();
+      const one = renderScript(text, { page: p });
+      times.push(String(Date.now() - t1));
+      assert.equal(one.pages, full.pages);
+      assert.equal(one.page, p);
+      assert.equal(one.svgs.length, 1);
+      assert.equal(one.svg, one.svgs[0]);
+      assert.ok(one.svg === full.svgs[p - 1], `${name} page ${p} differs from the full render`);
+    }
+    console.log(`# ${name}: full ${fullMs} ms, per page ${times.join(' / ')} ms`);
+  }
+  // carousel slides work the same way
+  const car = readStrip('all-green');
+  const slides = renderScript(car, { format: 'carousel' }).svgs;
+  slides.forEach((svg, i) => assert.ok(renderScript(car, { format: 'carousel', page: i + 1 }).svg === svg, `carousel slide ${i + 1}`));
+  // clamped to the pages there are; a strip is one page
+  const two = readStrip('the-last-cookie');
+  assert.equal(renderScript(two, { page: 99 }).page, 2);
+  assert.equal(renderScript(two, { page: 0 }).page, 1);
+  const strip = renderScript(`${P()}${P('wide')}`, { page: 1 });
+  assert.equal(strip.pages, 1);
+  assert.equal(strip.svg, renderScript(`${P()}${P('wide')}`).svg);
+});

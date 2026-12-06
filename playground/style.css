@@ -82,6 +82,18 @@ textarea {
 /* carousel: the slides in a row, scrolled sideways */
 .slides { display: flex; gap: 0.5rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 0.25rem; }
 .slides img { flex: none; width: auto; height: min(62vh, 30rem); scroll-snap-align: start; border: 1px solid var(--rule); }
+/* book: one page at a time, full width; buttons, swipe or arrow keys turn the page */
+.book[hidden] { display: none; }
+.book { display: flex; flex-direction: column; gap: 0.5rem; touch-action: pan-y; outline-offset: 2px; }
+.book:focus-visible { outline: 2px solid var(--ink); }
+.page-nav {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  background: #fff; padding-bottom: 0.25rem;
+}
+.page-indicator { font-weight: 600; font-variant-numeric: tabular-nums; }
+.book img { border: 1px solid var(--rule); user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+/* desktop: the whole page fits the window (no scrolling to read one page) */
+.strip-box .book img { align-self: center; width: auto; max-width: 100%; height: auto; max-height: max(20rem, calc(100vh - 12rem)); }
 
 .examples { padding: 0.5rem 1.25rem 1rem; border-top: 1px solid var(--rule); }
 .examples h2 { font-size: 1.1rem; margin: 0.75rem 0; }
@@ -95,6 +107,7 @@ textarea {
 }
 .gallery button:hover { border-color: var(--ink); background: #fff; }
 .gallery img { display: block; width: 100%; aspect-ratio: 12 / 5; object-fit: contain; object-position: top; background: var(--paper); }
+.gallery img.page { object-fit: cover; }
 .gallery span { font-weight: 600; font-size: 0.9rem; }
 
 footer.site { padding: 1rem 1.25rem 2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--rule); }
@@ -107,6 +120,7 @@ footer.site p { margin: 0; max-width: 60rem; }
   .output-pane { position: static; }
   .output-pane .strip-box { max-height: none; overflow: visible; }
   .slides img { height: auto; width: 78vw; }
+  .strip-box .book img { width: 100%; max-height: none; }
   header.site, .examples, footer.site { padding-left: 0.75rem; padding-right: 0.75rem; }
   textarea { height: 45vh; max-height: 28rem; min-height: 14rem; }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

@@ -19,7 +19,7 @@
 </header>
 
 <main class="workspace">
-  <section class="pane output-pane" aria-label="Strip">
+  <section class="pane output-pane" id="output-pane" aria-label="Strip">
     <div class="bar">
       <p id="status" class="status" role="status"></p>
       <div class="actions">
@@ -34,6 +34,14 @@
     <div id="strip-box" class="strip-box">
       <img id="strip" alt="Rendered comic strip">
       <div id="slides" class="slides" role="list" aria-label="Carousel slides" hidden></div>
+      <div id="book" class="book" role="group" aria-roledescription="book" aria-label="Book pages (swipe or use the left and right arrow keys)" tabindex="0" hidden>
+        <div class="page-nav">
+          <button type="button" id="page-prev" aria-label="Previous page" disabled>&larr; Prev</button>
+          <span id="page-indicator" class="page-indicator" aria-live="polite" aria-atomic="true"></span>
+          <button type="button" id="page-next" aria-label="Next page" disabled>Next &rarr;</button>
+        </div>
+        <img id="page" alt="" draggable="false">
+      </div>
     </div>
   </section>
   <section class="pane editor-pane" aria-label="Script">

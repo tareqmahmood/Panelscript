@@ -304,6 +304,20 @@ function deskReach(x: number, dir: number): { x0: number; x1: number } {
 
 /** Stage every panel of a strip. Never throws for bad poses: falls back and warns. */
 export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<string, CastEntry>>, opts: StageOptions): StagedPanel[] {
+  return stagePanels(plans, cast, opts) as StagedPanel[];
+}
+
+/**
+ * Stage the panels `only` picks (all when it is left out), exactly as stageStrip would stage them
+ * in the whole strip: the cheap state later panels depend on (room layout, the desk, who a
+ * close-up last talked to) is still worked out for every panel; the drawing is skipped. Skipped
+ * panels are undefined.
+ */
+export function stagePanels(
+  plans: readonly PanelPlan[],
+  cast: Readonly<Record<string, CastEntry>>,
+  opts: StageOptions & { only?: (index: number) => boolean },
+): (StagedPanel | undefined)[] {
   const rank = (id: string) => {
     const i = opts.order.indexOf(id);
     return i < 0 ? 1e6 : i;
@@ -378,7 +392,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     deskOf.set(room, { id, dir, side: true });
   }
   const lastPartner = new Map<string, string>();
-  return plans.map((plan) => {
+  return plans.map((plan, pi): StagedPanel | undefined => {
     const warnings: string[] = [];
     const slots = slotsBy.get(plan.setting.room)!;
     const st = stages.get(plan.setting.room)!;
@@ -424,6 +438,14 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
       }
       return undefined;
     };
+    if (opts.only && !opts.only(pi)) {
+      // not drawn: only carry who each one last talked to on to the next close-up
+      for (const c of visible) {
+        const p = partnerOf(c);
+        if (p) lastPartner.set(c.id, p);
+      }
+      return undefined;
+    }
 
     // pass 1 with estimated heads, pass 2 with the real ones
     const heads = new Map<string, Pt>();

@@ -11,7 +11,7 @@ import { createInkContext, DEFAULT_STYLE, ink } from '../inker/index.ts';
 import type { ResolvedStyle } from '../inker/index.ts';
 import { letter, letteringHeight } from '../letterer/index.ts';
 import type { BalloonRequest, Box, Speaker } from '../letterer/index.ts';
-import { stageStrip } from '../pencils/index.ts';
+import { stagePanels } from '../pencils/index.ts';
 import type { StagedPanel } from '../pencils/index.ts';
 import { builtinProp, primsBox, propBook } from '../props/index.ts';
 import type { PropSource } from '../props/index.ts';
@@ -52,6 +52,13 @@ export interface RenderOptions {
   format?: Format;
   /** Carousel: start with a title card slide (default true when the script has a title). */
   titleCard?: boolean;
+  /**
+   * Draw only this image (1-based) of a book or carousel: `svg` and `svgs` hold just that page,
+   * byte-identical to `svgs[page - 1]` of a full render, and `pages` gives the count. Much faster
+   * than drawing every page (for showing a book page by page). Clamped to the pages there are;
+   * render-time `warnings` then cover only the panels drawn. Single-image formats have one page.
+   */
+  page?: number;
 }
 
 export interface RenderResult {
@@ -60,8 +67,15 @@ export interface RenderResult {
    * sheet (every slide or page side by side, for previewing); post the slides in `svgs`.
    */
   svg: string;
-  /** One SVG per image to post: the slides of a carousel, the pages of a book, otherwise just `svg`. */
+  /**
+   * One SVG per image to post: the slides of a carousel, the pages of a book, otherwise just `svg`.
+   * With the `page` option, only that page.
+   */
   svgs: string[];
+  /** How many images the whole comic has (book pages, carousel slides; 1 otherwise), drawn or not. */
+  pages: number;
+  /** The page drawn, when the `page` option was given (after clamping); otherwise undefined. */
+  page?: number;
   /** The format used (the option, else the script's `format:` line, else `strip`). */
   format: Format;
   /** Parser diagnostics (errors and warnings, with line and column). */
@@ -92,7 +106,7 @@ export function renderScript(text: string, opts: RenderOptions = {}): RenderResu
   if (errors.length) {
     const svg = errorSvg(errors, widthOf(opts));
     const format = asked ?? 'strip';
-    return { svg, svgs: [svg], format, diagnostics, warnings: [] };
+    return { svg, svgs: [svg], format, pages: 1, diagnostics, warnings: [] };
   }
   const r = renderAst(ast, opts);
   return { ...r, diagnostics };
@@ -142,7 +156,10 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   );
 
   const styles = ast.panels.map((p) => (p.style ? book.get(p.style.value) : stripStyle));
-  const staged = stageStrip(
+  // one page only: stage (cheaply) every panel for continuity, but draw only that page's panels
+  const pageNo = opts.page === undefined ? undefined : clampPage(opts.page, layout.pages.length);
+  const drawn = pageNo === undefined ? undefined : new Set(layout.pages[pageNo - 1]!.panels.map((p) => p.index));
+  const staged = stagePanels(
     plan.panels.map((pp, i) => ({
       shot: pp.panel.shot,
       setting: pp.setting,
@@ -152,7 +169,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
       subjects: pp.subjects,
       lettered: pp.panel.beats.some((b) => b.kind === 'caption' || b.kind === 'sfx' || (b.kind === 'character' && !!b.text)) || !!pp.panel.subject?.text,
       // room for the lettering above the heads: the camera brings heads down when balloons need it
-      ...(pp.panel.shot.size === 'wide' || pp.panel.shot.size === 'medium'
+      ...((pp.panel.shot.size === 'wide' || pp.panel.shot.size === 'medium') && (!drawn || drawn.has(i))
         ? { headroom: letteringHeight(letterRequests(pp.panel), styles[i]!, layout.rects[i]!.w) / layout.rects[i]!.h }
         : {}),
       props: pp.props,
@@ -160,11 +177,12 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
       ...(format === 'mobile' ? { maxHeadroom: MOBILE_MAX_HEADROOM, ground: MOBILE_GROUND } : {}),
     })),
     plan.cast,
-    { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale, props: propsOf.props },
+    { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale, props: propsOf.props, ...(drawn ? { only: (i: number) => drawn.has(i) } : {}) },
   );
 
   const pal = stripStyle.color.palette;
-  const pages = layout.pages.map((page, pi) => {
+  const pages = layout.pages.flatMap((page, pi) => {
+    if (pageNo !== undefined && pi !== pageNo - 1) return [];
     const defs = new Map<string, string>();
     const addDef = (d: string) => {
       const id = /\bid="([^"]+)"/.exec(d)?.[1] ?? d;
@@ -190,7 +208,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
       if (style.panel.border > 0) body.push(ink([borderPrim(rect, style, i)], style, borderCtx));
     }
     for (const d of borderCtx.defs) addDef(d);
-    return { page, defs, body };
+    return [{ page, defs, body }];
   });
   warnings.push(...book.warnings);
 
@@ -218,7 +236,12 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
     }
     svg = doc(x - gap, h, all.values(), `<rect width="${x - gap}" height="${h}" fill="#d9d4ca"/>\n` + parts.join('\n'));
   }
-  return { svg, svgs, format, diagnostics: [], warnings: dedupe(warnings) };
+  return { svg, svgs, format, pages: layout.pages.length, ...(pageNo !== undefined ? { page: pageNo } : {}), diagnostics: [], warnings: dedupe(warnings) };
+}
+
+/** A page number in 1..n (rounded; anything not a number is page 1). */
+function clampPage(page: number, n: number): number {
+  return Number.isFinite(page) ? Math.max(1, Math.min(n, Math.round(page))) : 1;
 }
 
 function formatOf(opts: RenderOptions, ast: Script): Format {

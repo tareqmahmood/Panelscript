@@ -42,7 +42,9 @@ async function buildSite(): Promise<void> {
   for (const ex of examples) {
     const r = renderScript(ex.text);
     if (r.diagnostics.some((d) => d.severity === 'error')) throw new Error(`example ${ex.name} has parse errors`);
-    const png = new Resvg(r.svg, { fitTo: { mode: 'width', value: THUMB_W }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
+    // a book's thumbnail is its first page (the contact sheet of every page is a thin sliver)
+    const thumb = r.format === 'book' ? r.svgs[0]! : r.svg;
+    const png = new Resvg(thumb, { fitTo: { mode: 'width', value: THUMB_W }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
     writeFileSync(join(OUT, 'gallery', `${ex.name}.png`), png);
   }
 

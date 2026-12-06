@@ -452,7 +452,10 @@ heights so every panel is off its shape by the same factor (so rows fill the pag
 the score is that factor's distance from 1 plus page rules (a wide shot wants its own row, a
 two-shot does not want a third of a row, at most four tiers). Panels of similar shape share a row
 equally; a wide shot beside a close-up gets more of it. `RenderResult.svgs` holds the pages,
-`svg` a contact sheet; books of two or more pages get page numbers.
+`svg` a contact sheet; books of two or more pages get page numbers. `{ page: n }` draws only page
+n (byte-identical to `svgs[n - 1]` of a full render: every panel is still staged cheaply for
+continuity, only that page is drawn, inked and lettered) and `RenderResult.pages` gives the count;
+the playground shows a book this way, one page at a time.
 
 View words go in the same parenthetical as poses: `facing left`, `profile right`, `back`,
 `turn 30`, `looking at rex`, `head turn -40`. The parser classifies each comma item by

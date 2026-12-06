@@ -49,7 +49,7 @@ npm run dev         serve the playground locally
 ```
 Conventions: TS strict, ESM, targets modern browsers and Node 20+; pure functions (script in, SVG out,
 no DOM); all randomness from a seeded PRNG; small files; every new pose, emotion or balloon type gets a
-strip in `test/fixtures/`. `examples/` holds only the 6 strips that are actually funny (user's bar).
+strip in `test/fixtures/`. `examples/` holds only the strips that are actually funny (user's bar): 6 strips and the book `pride-and-tupperware`.
 
 ## Status
 - M1 done: default style hybrid; styles are a library (study removed; see git history).
