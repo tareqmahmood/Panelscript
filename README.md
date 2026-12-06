@@ -10,20 +10,21 @@ screenplay-like `.panel` script into a finished SVG comic strip.
 Paste this into a Claude Code session:
 
 ```
-Set up Panelscript, a comic-strip library: if ~/.panelscript doesn't exist, clone
-https://github.com/tareqmahmood/Panelscript.git there, then run `npm ci && npm run build` in it.
-Copy ~/.panelscript/skill/panelscript to ~/.claude/skills/panelscript. Read that SKILL.md and
+Use Panelscript, a comic-strip library, in this session only (don't install it as a skill):
+if ~/.panelscript doesn't exist, clone https://github.com/tareqmahmood/Panelscript.git there
+and run `npm ci && npm run build` in it. Read ~/.panelscript/skill/panelscript/SKILL.md and
 follow it to write a 3-4 panel comic strip about: <your topic>. Render it, look at the PNG,
 and fix it until the joke reads from the picture. Save the .panel and the PNG here.
 ```
 
-After that, the skill is installed for every session: just ask for a comic. It teaches Claude
-the script syntax and the built-in vocabulary ([reference.md](skill/panelscript/reference.md)),
-how to write a strip that lands (setup, turn, punchline; short balloons; a diverse cast), how to
-draw new props as SVG, and the render, look, fix loop.
+Nothing is added to your Claude Code setup; the clone in `~/.panelscript` is reused next time.
+SKILL.md teaches Claude the script syntax and the built-in vocabulary
+([reference.md](skill/panelscript/reference.md)), how to write a strip that lands (setup, turn,
+punchline; short balloons; a diverse cast), how to draw new props as SVG, and the render, look,
+fix loop.
 
-To install the skill by hand instead: `cp -r skill/panelscript ~/.claude/skills/` from a clone
-built with `npm ci && npm run build`, kept at `~/.panelscript`.
+To make it available in every session, install it as a skill:
+`cp -r ~/.panelscript/skill/panelscript ~/.claude/skills/`.
 
 ## Examples
 
