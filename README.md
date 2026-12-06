@@ -5,7 +5,27 @@
 Comics written as code. A zero-dependency TypeScript library that turns a short,
 screenplay-like `.panel` script into a finished SVG comic strip.
 
-![Typing the Absolutely Right script into the playground: each Render redraws the strip, a typo shows an error with a did-you-mean fix, and the comic ends on its punchline](docs/img/demo.gif)
+## Using with Claude Code
+
+Paste this into a Claude Code session:
+
+```
+Set up Panelscript, a comic-strip library: if ~/.panelscript doesn't exist, clone
+https://github.com/tareqmahmood/Panelscript.git there, then run `npm ci && npm run build` in it.
+Copy ~/.panelscript/skill/panelscript to ~/.claude/skills/panelscript. Read that SKILL.md and
+follow it to write a 3-4 panel comic strip about: <your topic>. Render it, look at the PNG,
+and fix it until the joke reads from the picture. Save the .panel and the PNG here.
+```
+
+After that, the skill is installed for every session: just ask for a comic. It teaches Claude
+the script syntax and the built-in vocabulary ([reference.md](skill/panelscript/reference.md)),
+how to write a strip that lands (setup, turn, punchline; short balloons; a diverse cast), how to
+draw new props as SVG, and the render, look, fix loop.
+
+To install the skill by hand instead: `cp -r skill/panelscript ~/.claude/skills/` from a clone
+built with `npm ci && npm run build`, kept at `~/.panelscript`.
+
+## Examples
 
 ![Absolutely Right](docs/img/absolutely-right.png)
 
@@ -38,6 +58,8 @@ rest: staging, seating, who faces whom, camera framing, balloon placement and ta
 [script](examples/all-green.panel)
 
 More in [`examples/`](examples/).
+
+![Typing the Absolutely Right script into the playground: each Render redraws the strip, a typo shows an error with a did-you-mean fix, and the comic ends on its punchline](docs/img/demo.gif)
 
 ## Built in
 
@@ -142,26 +164,6 @@ node bin/panelscript.js render strip.panel --format carousel              # stri
 
 Diagnostics print as `file:line:col severity CODE: message (fix: ...)`, and the exit code is 1 when
 the script has errors.
-
-## Using with Claude Code
-
-Paste this into a Claude Code session:
-
-```
-Set up Panelscript, a comic-strip library: if ~/.panelscript doesn't exist, clone
-https://github.com/tareqmahmood/Panelscript.git there, then run `npm ci && npm run build` in it.
-Copy ~/.panelscript/skill/panelscript to ~/.claude/skills/panelscript. Read that SKILL.md and
-follow it to write a 3-4 panel comic strip about: <your topic>. Render it, look at the PNG,
-and fix it until the joke reads from the picture. Save the .panel and the PNG here.
-```
-
-After that, the skill is installed for every session: just ask for a comic. It teaches Claude
-the script syntax and the built-in vocabulary ([reference.md](skill/panelscript/reference.md)),
-how to write a strip that lands (setup, turn, punchline; short balloons; a diverse cast), how to
-draw new props as SVG, and the render, look, fix loop.
-
-To install the skill by hand instead: `cp -r skill/panelscript ~/.claude/skills/` from a clone
-built with `npm ci && npm run build`, kept at `~/.panelscript`.
 
 ## Development
 
