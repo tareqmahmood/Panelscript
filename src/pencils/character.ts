@@ -221,7 +221,7 @@ function buildCanonical(
   const c = Math.cos(yaw * D2R);
   const sn = Math.sin(yaw * D2R);
   // a hand on the face or chin uses the arm nearer the viewer, so it isn't hidden behind the head
-  const faceReach = (lp?: LimbPose) => lp?.reach?.at === 'face' || lp?.reach?.at === 'chin';
+  const faceReach = (lp?: LimbPose) => lp?.reach?.at === 'face' || lp?.reach?.at === 'chin' || lp?.reach?.at === 'ear';
   if (faceReach(pose.limbs['forelimb.primary']) && Math.abs(sn) > 0.3) primary = proj(shoulderOf(1)).d > proj(shoulderOf(-1)).d ? 1 : -1;
   // a held prop goes in the nearer hand, so it is shown in front of the body
   if (pose.owner['forelimb.primary'] === 'holding' && Math.abs(sn) > 0.3) primary = proj(shoulderOf(1)).d > proj(shoulderOf(-1)).d ? 1 : -1;
@@ -234,6 +234,8 @@ function buildCanonical(
         return vadd(headC2, [sx * 0.08 * hr, 0.3 * ry0, 1.02 * hr]);
       case 'chin':
         return vadd(headC2, [sx * 0.12 * hr, 0.98 * ry0, 0.5 * hr]);
+      case 'ear':
+        return vadd(headC2, [sx * 0.98 * hr, 0.42 * ry0, 0.38 * hr]);
       case 'hip':
         return vadd(pelvis, [sx * (P.hip + 3.5), -7, 1]);
       case 'desk':
@@ -353,7 +355,8 @@ function buildCanonical(
       handPts = ellipsePts(0, 0, limbW * 0.8, limbW * 0.62, 14).map(([x, y]) => [hc[0] + x * Math.cos(ax) - y * Math.sin(ax), hc[1] + x * Math.sin(ax) + y * Math.cos(ax)] as Pt);
     } else handPts = ellipsePts(hc[0], hc[1], limbW * 0.62, limbW * 0.62, 14);
     items.push({ prim: mk('shape', handPts, `hand.${side}`, { role: robot ? ROBOT_ROLES.joint : color('skin') }), band, depth: handOver ? 300 : depth + 0.02 });
-    if (lp.reach?.at === 'present' || lp.reach?.at === 'present-low') holding.push([lp.reach.at === 'present' ? 0 : 1, `${spec.id}.hand.${side}`]);
+    if (lp.reach?.at === 'present' || lp.reach?.at === 'present-low' || lp.reach?.at === 'ear')
+      holding.push([lp.reach.at === 'ear' ? -1 : lp.reach.at === 'present' ? 0 : 1, `${spec.id}.hand.${side}`]);
   }
 
   // ---- legs and shoes (or a wheel base)

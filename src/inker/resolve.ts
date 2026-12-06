@@ -1,7 +1,7 @@
 import { contrastRatio, isHex } from './color.ts';
 import type { ResolvedStyle, StyleDef } from './style-types.ts';
 import {
-  BALLOON_FILLS, COLOR_MODES, EYE_KITS, FONT_STACK_IDS, FONT_WEIGHTS, LINE_TOOLS, PALETTE_ROLES,
+  BALLOON_FILLS, CAPTION_FILLS, COLOR_MODES, SCREENS, EYE_KITS, FONT_STACK_IDS, FONT_WEIGHTS, LINE_TOOLS, PALETTE_ROLES,
   SHADING_METHODS, TAIL_KINDS, TEXT_CASES,
 } from './style-types.ts';
 import { BASE_STYLE, builtinStyles } from './styles.ts';
@@ -188,6 +188,7 @@ export function validateStyle(s: ResolvedStyle): StyleIssue[] {
   range('shading.darken', 0, 0.6, 'dot colour darkening; more turns dots into black');
   range('shading.start', 0, 0.9, 'where on the shade ramp dots begin');
   range('shading.levels', 2, 10, 'dot-size steps across the ramp', true);
+  oneOf('shading.screen', SCREENS);
 
   const mr = s.print.misregistration as unknown;
   if (!Array.isArray(mr) || mr.length !== 2) {
@@ -215,6 +216,11 @@ export function validateStyle(s: ResolvedStyle): StyleIssue[] {
   range('type.letterSpacing', 0, 2, 'px');
   range('type.lineHeight', 1, 1.6, 'em');
   range('type.advance', 0.45, 0.75, 'average glyph width in em; keeps text measurement within ~10%');
+
+  oneOf('caption.fill', CAPTION_FILLS);
+  oneOf('caption.case', TEXT_CASES);
+  const pitch = s.caption.pitch as unknown;
+  if (pitch !== 0) range('caption.pitch', 0.5, 0.8, 'em per glyph cell; 0 = proportional');
 
   range('panel.border', 0, 3, 'border weight relative to line.weight');
   range('panel.gutter', 0, 60, 'px between panels');

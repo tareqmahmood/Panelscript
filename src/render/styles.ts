@@ -58,7 +58,9 @@ export class StyleBook {
   private cache = new Map<string, ResolvedStyle>();
   readonly warnings: string[] = [];
 
-  constructor(blocks: readonly StyleBlock[]) {
+  constructor(blocks: readonly StyleBlock[], packStyles: Readonly<Record<string, StyleDef>> = {}) {
+    // pack styles are validated when the pack loads; copies, so dropping a bad field never edits a pack
+    for (const [id, def] of Object.entries(packStyles)) this.registry[id] = JSON.parse(JSON.stringify(def)) as StyleDef;
     for (const b of blocks) this.registry[b.id.value] = styleDefOf(b);
   }
 

@@ -80,9 +80,9 @@ function split(issue: StyleIssue): { message: string; fix: string } {
  * Check every script style with the Inker's rules. Issues are reported on the block that wrote
  * the offending value; inherited values are reported where they were written.
  */
-export function checkStyleValues(blocks: readonly StyleBlock[], d: Diags): void {
+export function checkStyleValues(blocks: readonly StyleBlock[], d: Diags, packStyles: Readonly<Record<string, StyleDef>> = {}): void {
   const read = blocks.map((b) => ({ b, ...styleDefWithLocs(b) }));
-  const registry: Record<string, StyleDef> = {};
+  const registry: Record<string, StyleDef> = { ...packStyles };
   for (const r of read) registry[r.b.id.value] = r.def;
   for (const r of read) {
     let issues: StyleIssue[] = [];

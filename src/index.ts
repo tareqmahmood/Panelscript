@@ -12,3 +12,5 @@ export { builtinStyles, resolveStyle, DEFAULT_STYLE } from './inker/index.ts';
 export type { StyleDef, ResolvedStyle } from './inker/index.ts';
 export { CAST, buildCharacter, specFromShorthand, parseSetting } from './pencils/index.ts';
 export type { CharacterSpec, BuildOptions, ViewName, Setting } from './pencils/index.ts';
+export { BUILTIN_PACKS, validatePack } from './packs/index.ts';
+export type { Pack, PackCharacter, PackEmotion, PackProp, PackIssue } from './packs/index.ts';

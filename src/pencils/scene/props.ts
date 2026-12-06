@@ -11,7 +11,7 @@ import type { Pt } from '../../core/geom.ts';
 import type { Prim } from '../../core/prim.ts';
 import { HEAD_UNITS, placeProp, primsBox } from '../../props/index.ts';
 import type { PropAsset, PropView } from '../../props/index.ts';
-import { POSES } from '../poses.ts';
+import { poseDef } from '../poses.ts';
 import type { BuiltCharacter } from '../character.ts';
 import type { Camera } from './camera.ts';
 import { boxesOverlap, NEAR } from './draw.ts';
@@ -51,9 +51,10 @@ function busyArms(poses: readonly string[]): { primary: boolean; other: boolean 
   let primary = false;
   let other = false;
   for (const n of poses) {
-    const d = POSES[n];
+    const d = poseDef(n);
     if (!d || d.layer !== 'gesture' || n === 'holding') continue;
-    for (const k of Object.keys(d.limbs ?? {})) {
+    for (const [k, lp] of Object.entries(d.limbs ?? {})) {
+      if (lp?.reach?.at === 'ear') continue; // a hand at the ear holds the phone
       if (k === 'forelimb.primary' || k === 'forelimb.both') primary = true;
       if (k === 'forelimb.other' || k === 'forelimb.both') other = true;
     }
@@ -180,7 +181,8 @@ export interface PlaceInput {
   surfaces: readonly Surface[];
   cam: Camera;
   /** Visible characters: panel x of the head, head radius, facing (-1, 0, 1), panel box. */
-  people: readonly { id: string; x: number; r: number; facing: number; box: PanelBox }[];
+  /** reach: the side (-1/+1) an arm stretches out to, 0 if none; a prop near them goes there. */
+  people: readonly { id: string; x: number; r: number; facing: number; reach?: number; box: PanelBox }[];
   props: ReadonlyMap<string, PropAsset>;
   /** Seed key for drawn side tables. */
   key: string;
@@ -218,7 +220,7 @@ export function placeProps(o: PlaceInput): { props: StagedProp[]; tables: Prim[]
       const free = (x: number) => x - half > 4 && x + half < cam.w - 4 && !o.people.some((p) => p !== near && Math.abs(p.x - x) < p.r * 1.3 + half);
       let px = cam.w / 2;
       if (near) {
-        const f = near.facing || (near.x < cam.w / 2 ? 1 : -1);
+        const f = near.reach || near.facing || (near.x < cam.w / 2 ? 1 : -1);
         const cands = [f, -f].map((d) => near.x + d * (near.r * 1.4 + half));
         px = cands.find(free) ?? cands[0]!;
       } else {
@@ -241,10 +243,11 @@ export function placeProps(o: PlaceInput): { props: StagedProp[]; tables: Prim[]
     const view = asset.front;
     const w = h * view.aspect;
     const y = surf.y;
-    // a prop near someone sits on the side they face (where they can see it), else mid-surface on screen
+    // a prop near someone sits on the side their arm reaches to (they're showing it), else the side
+    // they face (where they can see it), else mid-surface on screen
     const lo = Math.max(surf.x0 + w / 2, Math.min(surf.x1 - w / 2, w / 2 + 4));
     const hi = Math.min(surf.x1 - w / 2, Math.max(surf.x0 + w / 2, cam.w - w / 2 - 4));
-    let desired = near ? near.x + (near.facing || (near.x < cam.w / 2 ? 1 : -1)) * (near.r * 1.5 + w / 2) : (lo + hi) / 2;
+    let desired = near ? near.x + (near.reach || near.facing || (near.x < cam.w / 2 ? 1 : -1)) * (near.r * 1.5 + w / 2) : (lo + hi) / 2;
     const vertical = (b: PanelBox) => b.y < y && b.y + b.h > y - h;
     const blocked = (x: number): boolean => {
       for (const p of o.people) {

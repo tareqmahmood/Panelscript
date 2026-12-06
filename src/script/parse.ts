@@ -11,6 +11,7 @@ import { Diags, didYouMean, locAt, suggest } from './diag.ts';
 import { findTop, IDENT, NUMBER, splitItems, splitLines, words } from './lines.ts';
 import type { SrcLine, Tok } from './lines.ts';
 import { resolve } from './resolve.ts';
+import type { Pack } from '../packs/index.ts';
 import { BALLOON_VERBS, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
 
 export interface ParseResult {
@@ -22,13 +23,18 @@ export function emptyScript(): Script {
   return { use: [], styles: [], poses: [], emotions: [], characters: [], props: [], panels: [] };
 }
 
-export function parse(text: string): ParseResult {
+export interface ParseOptions {
+  /** Your own packs, available to the script's `use:` line alongside the built-in packs. */
+  packs?: readonly Pack[];
+}
+
+export function parse(text: string, opts: ParseOptions = {}): ParseResult {
   const d = new Diags();
   let ast = emptyScript();
   try {
     const src = typeof text === 'string' ? text : String(text);
     new Pass1(splitLines(src), d, ast).run();
-    resolve(ast, d);
+    resolve(ast, d, opts);
   } catch (e) {
     ast = ast ?? emptyScript();
     d.error('E-INTERNAL', locAt(1, 1, 2), `internal parser error: ${e instanceof Error ? e.message : String(e)}`,

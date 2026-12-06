@@ -3,6 +3,7 @@
  * { place: park, time: dusk, pieces: hills, ground, lamp, tree, bench }. Unknown words become
  * warnings and are skipped, so a script never fails because of its scenery.
  */
+import { activeOverlay } from '../overlay.ts';
 
 export type Place =
   | 'park' | 'office' | 'kitchen' | 'garage' | 'street' | 'room' | 'bedroom' | 'cafe' | 'server-room' | 'classroom'
@@ -107,11 +108,25 @@ export const SETTING_WORDS: readonly string[] = [...Object.keys(PLACES), ...Obje
 
 const EMPTY: Setting = { key: '', room: '', timeGiven: false, text: '', place: 'none', indoor: false, time: 'day', pieces: [], seat: { kind: 'crate', height: 34 }, warnings: [] };
 
+const norm = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Replace comma items that are pack setting phrases with their built-in words (`war room` -> `meeting room, whiteboard`). */
+export function expandSetting(text: string, aliases: Readonly<Record<string, string>> | undefined): string {
+  if (!aliases || !Object.keys(aliases).length) return text;
+  return text
+    .split(',')
+    .map((item) => {
+      const hit = aliases[norm(item)];
+      return hit ?? item;
+    })
+    .join(',');
+}
+
 /** Parse a panel's setting text. Never throws; unknown words are listed in `warnings`. */
 export function parseSetting(text: string | undefined): Setting {
   const raw = (text ?? '').trim();
   if (!raw) return { ...EMPTY, pieces: [], warnings: [] };
-  const words = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[\s,;]+/).filter(Boolean).map((w) => w.replace(/[^a-z0-9-]/g, '')).filter(Boolean);
+  const words = expandSetting(raw, activeOverlay()?.settings).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[\s,;]+/).filter(Boolean).map((w) => w.replace(/[^a-z0-9-]/g, '')).filter(Boolean);
   let place = 'none' as Place;
   const pieces = new Set<PieceName>();
   let time: TimeOfDay | undefined;

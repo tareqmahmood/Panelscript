@@ -68,7 +68,11 @@ example in `examples/`.
 - M6 done: Letterer polish (balloon shrink not font, linked balloons, `sfx: "X" near who|prop`, whisper/
   shout/thought distinct, widow-free wraps, ~100 ms/panel).
 - M7 done: cat rig (8 views, loaf/pounce..., coats, ear emotions), robot rig (screen faces, wheels),
-  `holding` pose. Other animals still get a placeholder.
+  `holding` pose. Dogs on the cat rig; other animals still get a placeholder.
+- M8 done: packs (`src/packs`, `use:`, `renderScript(text, {packs})`, docs/packs.md): office, pets, noir.
+  `npm run gallery` -> out/gallery/ proof sheets.
+- M9 done: playground (`playground/`, `npm run dev`, `npm run build:playground`), deployed by
+  .github/workflows/pages.yml (actions pinned by SHA). Pages source must be "GitHub Actions".
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
@@ -76,7 +80,5 @@ example in `examples/`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 ## Milestones left
-8. Packs and galleries: style and character packs, each with a generated gallery sheet.
-9. Playground on GitHub Pages: textarea editor, instant re-render, gallery with scripts.
 10. Claude Code skill: SKILL.md documenting the script format and render-look-fix loop.
 11. Publish to npm with provenance (GitHub Actions only).

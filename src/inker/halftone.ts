@@ -46,6 +46,36 @@ function dotPattern(ctx: InkContext, color: string, s: number, r: number): strin
 
 const fmt2 = (v: number): string => String(Math.round(v * 100) / 100);
 
+/**
+ * Rain screen tile: short streaks slanting down to the left, two per tile on a staggered lattice
+ * (like the dots), so a flat fill reads as falling rain and a shade ramp as hatching whose
+ * strokes thicken toward the dark side. `r` is the dot radius it stands in for.
+ */
+function rainPattern(ctx: InkContext, color: string, s: number, r: number): string {
+  let cache = patternCache.get(ctx);
+  if (!cache) patternCache.set(ctx, (cache = new Map()));
+  const w = r1(s);
+  const h = r1(s * 2.6);
+  const sw = Math.round(Math.min(w * 0.34, Math.max(0.35, r * 0.62)) * 20) / 20;
+  const key = `rain|${color}|${w}|${sw}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const id = ctx.nextId();
+  const len = h * 0.42;
+  const dx = -len * 0.22;
+  const lines = ([[w * 0.32, h * 0.06], [w * 0.82, h * 0.56]] as const).map(
+    ([x, y]) => `<path d="M${fmt2(x)} ${fmt2(y)}l${fmt2(dx)} ${fmt2(len)}"/>`,
+  );
+  ctx.defs.push(`<pattern id="${id}" width="${fmt(w)}" height="${fmt(h)}" patternUnits="userSpaceOnUse"><g fill="none" stroke="${color}" stroke-width="${fmt2(sw)}" stroke-linecap="round">${lines.join('')}</g></pattern>`);
+  cache.set(key, id);
+  return id;
+}
+
+/** Pattern for a screen shape: dots or rain streaks. */
+function screenPattern(ctx: InkContext, screen: 'dots' | 'rain', color: string, s: number, r: number): string {
+  return screen === 'rain' ? rainPattern(ctx, color, s, r) : dotPattern(ctx, color, s, r);
+}
+
 /** Dot radius for ramp position v (0..1), as in the prototype. */
 const radius = (s: number, v: number): number => s * 0.5 * Math.min(1, v) ** 0.85;
 
@@ -66,11 +96,12 @@ export interface HalftoneOpts {
   /** Ramp position where dots start (style.shading.start). */
   start: number;
   levels: number;
+  screen?: 'dots' | 'rain';
 }
 
-/** A flat dot screen (uniform dot size): the pattern id to fill a shape with. */
-export function flatScreen(ctx: InkContext, color: string, spacing: number): string {
-  return dotPattern(ctx, color, spacing, radius(spacing, 0.55));
+/** A flat screen (uniform dot size, or rain): the pattern id to fill a shape with. */
+export function flatScreen(ctx: InkContext, color: string, spacing: number, screen: 'dots' | 'rain' = 'dots'): string {
+  return screenPattern(ctx, screen, color, spacing, radius(spacing, 0.55));
 }
 
 /** Clip a polygon to the half-plane n . p >= c (Sutherland-Hodgman; fine for concave input under nonzero fill). */
@@ -99,7 +130,7 @@ function clipHalf(pts: readonly Pt[], n: Pt, c: number): Pt[] {
  */
 export function rampHalftone(ctx: InkContext, pts: readonly Pt[], dir: ShadeDir, o: HalftoneOpts): string {
   if (dir === 'flat') {
-    return `<path d="${pathD(pts, true)}" fill="url(#${dotPattern(ctx, o.color, o.spacing, radius(o.spacing, 0.55))})"/>`;
+    return `<path d="${pathD(pts, true)}" fill="url(#${screenPattern(ctx, o.screen ?? 'dots', o.color, o.spacing, radius(o.spacing, 0.55))})"/>`;
   }
   const { x0, y0, x1, y1 } = bbox(pts);
   const w = Math.max(x1 - x0, 1);
@@ -120,7 +151,7 @@ export function rampHalftone(ctx: InkContext, pts: readonly Pt[], dir: ShadeDir,
     let poly = clipHalf(pts, a, o.start + span * va - c);
     if (i < o.levels - 1 && poly.length) poly = clipHalf(poly, neg, -(o.start + span * vb - c));
     if (poly.length < 3) continue;
-    bands.push(`<path d="${pathD(poly, true)}" fill="url(#${dotPattern(ctx, o.color, o.spacing, r)})"/>`);
+    bands.push(`<path d="${pathD(poly, true)}" fill="url(#${screenPattern(ctx, o.screen ?? 'dots', o.color, o.spacing, r)})"/>`);
   }
   return bands.join('');
 }

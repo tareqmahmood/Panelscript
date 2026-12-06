@@ -612,7 +612,7 @@ prop rubber-duck off              (take it away)
 **Diagnostics.** `E-UNKNOWN-PROP` (nearest name suggested, or how to define it),
 `E-UNKNOWN-SURFACE`, `E-TWO-SIZES`, `E-TOO-MANY-PROPS`, `E-PROP-SVG`, `E-DUPLICATE-PROP`,
 `E-NOT-INDENTED` (a placement written at column 1). `holding coffee mug` asks for
-`holding coffee-mug`. With `use: <pack>`, unknown props are warnings (`W-PACK-PROP`). Render
+`holding coffee-mug`. Unknown props are errors; when a pack the script doesn't use has the prop, the fix says `add 'use: <pack>'`. Render
 warnings: a prop out of frame in its panel, no free spot on a surface, a missing set piece.
 
 ### Example 4: Claude draws a prop
@@ -640,48 +640,15 @@ Full strips: `examples/rubber-duck.panel` (built-in props) and `examples/scaling
 
 ## 7. Packs: storage, loading, galleries
 
-A pack is **a `.panel` file containing only definition blocks**, with a header:
-
-```
-pack pets: version 1, panelscript 0.x
-  provides: rig quadruped, character pip, pose loaf, emotion unimpressed
-```
-
-- **One format for authors and Claude.** A pack is the same syntax as a script, so anything
-  Claude defines inline can be moved into a pack unchanged.
-- **Zero runtime dependencies.** Built-in packs live in `packs/<name>/pack.panel`. At build
-  time, a small script using our own parser turns them into frozen TS data modules
-  (`packs/<name>/pack.gen.ts`). esbuild bundles those like any other module, so the runtime
-  never parses or reads files for built-ins. User packs are passed as text:
-  `render(script, { packs: [packText] })`. The library does no fs or network I/O, so there
-  are no loaders to secure.
-- **Namespacing.** Names are `pets.pip`, and short names work when they are unambiguous.
-  A collision is an error unless the later block says `override`.
-- **Tree-shaking.** Each built-in pack is a separate module, so a build that uses one style
-  doesn't ship all of them.
-
-```
-packs/
-  core/      pack.panel (base style, human/quadruped/robot/floater rigs, core poses, emotions, face kits)
-  styles/    loose/ retro/ bold/ clean/ hybrid/   each: pack.panel, gallery.svg (snapshot)
-  cast/      reference characters: mia, rex, pip, bolt, boo (ghost)
-  pets/ ...
-```
-
-**Gallery sheets** are generated, not hand-written (`npm run gallery -- packs/styles/retro`
-renders SVG and PNG). This generalises `sheet()` from the study:
-
-- **Style pack:** the reference cast in neutral plus 3 emotions, 3 poses and the turnaround
-  row, the raw-SVG mug prop, every balloon type with short and long text, the bench panel, and
-  one panel with a minimum-size font.
-- **Character pack:** each character in every built-in style. Rows: turnaround (front, 3/4,
-  profile, 3/4 back, back, plus a mirrored 3/4 to check chiral parts), every applicable pose,
-  every emotion as a head close-up, and a height line-up against Mia and Rex. Poses that don't
-  apply are listed with their error text, so missing variants are visible.
-- **Automated checks**, run in `npm test` against the gallery: validation passes, element
-  budget holds, balloons don't intersect face boxes, nothing is clipped, no clamp warnings
-  over 15°, and a `W-PART-VIEW` list that must match an allowlist in the pack. SVG
-  snapshots are updated only after the look step, as in the brief.
+**Superseded (milestone 8).** The first plan was packs as `.panel` files of definition blocks
+compiled to TS at build time. Packs are now **plain data modules** instead: a `Pack` object holding
+styles, characters (shorthand words), poses (`PoseDef`), emotions (mix plus face values), props
+(SVG strings), setting phrases and coats. They are validated with the same rules as scripts.
+Built-ins (`office`, `pets`, `noir`) are bundled in `src/packs/builtin/`; user packs are passed as
+`renderScript(text, { packs: [pack] })`, and a script opts in with `use:`. No file or network I/O.
+Short names only: a name two used packs both define is a `W-PACK-CONFLICT` (the later wins).
+Gallery sheets: `npm run gallery` (proof sheets, no automated checks yet). Full reference:
+[docs/packs.md](../packs.md).
 
 ## 8. Risks and open questions
 

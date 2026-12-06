@@ -17,7 +17,7 @@ import type { Prim } from '../../core/prim.ts';
 import { seedOf } from '../../core/prng.ts';
 import { buildCharacter } from '../character.ts';
 import type { BuiltCharacter } from '../character.ts';
-import { POSES } from '../poses.ts';
+import { poseDef } from '../poses.ts';
 import { catDims, DEFAULT_CAT } from '../cat.ts';
 import { proportionsOf } from '../rig.ts';
 import type { BuildOptions, CharacterAnchors, CharacterSpec, EyeKit } from '../types.ts';
@@ -67,6 +67,8 @@ export interface PanelPlan {
   subjects?: string[];
   /** Whether the panel has balloons or captions (close-ups without text frame tighter). */
   lettered?: boolean;
+  /** Fraction of the panel height the lettering needs above the heads (wide and medium shots). */
+  headroom?: number;
   /** Props standing on surfaces or the floor. */
   props?: PropPlacement[];
 }
@@ -460,7 +462,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         facing: Math.abs(s) < 0.3 || Math.abs(yaw) > 100 ? 0 : Math.sign(s),
       };
     });
-    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true });
+    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}) });
 
     // ---- backdrop
     const sitters: Sitter[] = visible.filter((c) => seated(c, cast[c.id])).map((c) => ({
@@ -517,8 +519,13 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
     if (plan.props?.length) {
       const people = characters.map((sc) => {
         const bx = boxOf(sc.prims);
+        // an arm stretched out to one side (presenting, gesturing): the figure's box reaches much
+        // farther that way than the other
+        const cx = sc.anchors.head.cx;
+        const lean = (bx.x1 - cx) - (cx - bx.x0);
+        const reach = Math.abs(lean) > sc.anchors.head.r * 1.2 ? Math.sign(lean) : 0;
         return {
-          id: sc.id, x: sc.anchors.head.cx, r: sc.anchors.head.r, facing: subjects.find((s) => s.id === sc.id)?.facing ?? 0,
+          id: sc.id, x: cx, r: sc.anchors.head.r, facing: subjects.find((s) => s.id === sc.id)?.facing ?? 0, reach,
           box: { x: bx.x0, y: bx.y0, w: bx.x1 - bx.x0, h: bx.y1 - bx.y0 },
         };
       });
@@ -583,7 +590,7 @@ function safeBuild(spec: CharacterSpec, o: BuildOptions, warnings: string[], id:
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     const poses = o.poses ?? [];
-    const base = poses.find((p) => POSES[p]?.layer === 'base');
+    const base = poses.find((p) => poseDef(p)?.layer === 'base');
     warnings.push(`${id}: ${msg} Drawing ${base ?? 'standing'} without gestures.`);
     try {
       return buildCharacter(spec, { ...o, poses: [base ?? 'standing'] });

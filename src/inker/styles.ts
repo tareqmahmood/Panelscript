@@ -23,7 +23,7 @@ export const BASE_STYLE: ResolvedStyle = {
     },
     snap: ['white', 'skin', 'teal', 'mustard', 'navy', 'denim', 'brown', 'red', 'leaf', 'dark'],
   },
-  shading: { method: 'none', spacing: 3.6, fillSpacing: 3.2, darken: 0.3, start: 0.42, levels: 6 },
+  shading: { method: 'none', spacing: 3.6, fillSpacing: 3.2, darken: 0.3, start: 0.42, levels: 6, screen: 'dots' },
   print: { misregistration: [0, 0] },
   figure: { limbScale: 1, headScale: 1 },
   face: { eyes: 'dot' },
@@ -32,6 +32,7 @@ export const BASE_STYLE: ResolvedStyle = {
     family: 'comic-clean', weight: 700, size: 14, minSize: 11, case: 'upper',
     letterSpacing: 0.4, lineHeight: 1.18, advance: 0.64,
   },
+  caption: { fill: 'lamp', case: 'upper', pitch: 0 },
   panel: { border: 1.5, gutter: 16, corner: 0 },
 };
 

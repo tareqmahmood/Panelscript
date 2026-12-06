@@ -170,9 +170,19 @@ test('shorthand: reference cast stays canonical, new characters map words, unkno
     assert.equal(bolt.spec.robot!.eyes, 'visor');
     assert.equal(bolt.spec.robot!.wheels, true);
   }
-  const dog = specFromShorthand('rufus', [['dog'], ['small']]);
-  assert.equal(dog.kind, 'placeholder');
-  assert.equal(dog.warnings.length, 1);
+  const bird = specFromShorthand('tweet', [['bird'], ['small']]);
+  assert.equal(bird.kind, 'placeholder');
+  assert.equal(bird.warnings.length, 1);
+  // dogs are drawn on the cat rig: floppy ears, brown eyes whatever the coat
+  const dog = specFromShorthand('rufus', [['dog'], ['white']]);
+  assert.equal(dog.kind, 'figure');
+  if (dog.kind === 'figure') {
+    assert.equal(dog.spec.rig, 'cat');
+    assert.equal(dog.spec.cat!.species, 'dog');
+    assert.equal(dog.spec.cat!.ears, 'floppy');
+    assert.equal(dog.spec.cat!.fur, 'white');
+    assert.equal(dog.spec.cat!.eyeColor, 'hair-dark-brown');
+  }
   const odd = specFromShorthand('pip', [['cat'], ['sparkly', 'hat']]);
   assert.equal(odd.warnings.length, 1);
 });

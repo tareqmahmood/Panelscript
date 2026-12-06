@@ -7,7 +7,8 @@ import { CAST } from './cast.ts';
 import type { BuildPreset, CharacterSpec, PartSpec, Proportions } from './types.ts';
 import { BUILDS, KID, shapedBuild } from './rig.ts';
 import type { BodyShape } from './rig.ts';
-import { DEFAULT_CAT } from './cat.ts';
+import { DEFAULT_CAT, DEFAULT_DOG } from './cat.ts';
+import { activeOverlay } from './overlay.ts';
 import type { CatLook } from './cat.ts';
 import { DEFAULT_ROBOT } from './robot.ts';
 import type { RobotLook } from './robot.ts';
@@ -32,8 +33,10 @@ export interface ShorthandField {
 
 /** Colour words a `palette` item may name (pencils palette roles that suit clothing). */
 const CLOTHING_ROLES = ['teal', 'mustard', 'navy', 'denim', 'red', 'brown', 'brown2', 'dark', 'white'];
-const NON_HUMAN = ['dog', 'bird', 'ghost', 'floater', 'puppy', 'horse'];
+const NON_HUMAN = ['bird', 'ghost', 'floater', 'horse'];
 const CAT_WORDS = ['cat', 'kitten', 'kitty', 'quadruped'];
+/** Dogs are drawn on the cat rig (src/pencils/cat.ts DEFAULT_DOG). */
+const DOG_WORDS = ['dog', 'puppy', 'pup', 'doggo', 'pooch', 'hound'];
 const ROBOT_WORDS = ['robot', 'android', 'bot', 'droid', 'automaton'];
 
 /**
@@ -102,7 +105,7 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[], f
   const warnings: string[] = [];
   const flat = items.map((w) => w.map((x) => x.toLowerCase()));
   const all = flat.flat();
-  if (all.some((w) => CAT_WORDS.includes(w))) return catFromShorthand(id, flat, fields);
+  if (all.some((w) => CAT_WORDS.includes(w) || DOG_WORDS.includes(w))) return catFromShorthand(id, flat, fields, all.some((w) => DOG_WORDS.includes(w)));
   if (all.some((w) => ROBOT_WORDS.includes(w))) return robotFromShorthand(id, flat, fields);
   const nonHuman = all.find((w) => NON_HUMAN.includes(w));
   if (nonHuman) {
@@ -110,7 +113,7 @@ export function specFromShorthand(id: string, items: readonly ShorthandItem[], f
     let color = 'teal';
     const pi = flat.findIndex((w) => w[0] === 'palette');
     if (pi >= 0) color = [...flat[pi]!].reverse().find((w) => CLOTHING_ROLES.includes(w)) ?? color;
-    warnings.push(`character '${id}': ${nonHuman} characters aren't drawn yet (cats and robots are); showing a placeholder`);
+    warnings.push(`character '${id}': ${nonHuman} characters aren't drawn yet (cats, dogs and robots are); showing a placeholder`);
     return { kind: 'placeholder', id, rig: nonHuman, size, color, warnings };
   }
 
@@ -304,7 +307,14 @@ const FUR: Readonly<Record<string, { fur: string; stripe: string; eyes: string }
   blue: { fur: 'hair-grey', stripe: 'sheen', eyes: 'mustard' },
   brown: { fur: 'hair-brown', stripe: 'hair-dark-brown', eyes: 'mustard' },
   cream: { fur: 'hair-blonde', stripe: 'mustard', eyes: 'mustard' },
+  golden: { fur: 'mustard', stripe: 'hair-auburn', eyes: 'hair-dark-brown' },
+  chocolate: { fur: 'hair-dark-brown', stripe: 'hair-black', eyes: 'mustard' },
 };
+/** Built-in cat coat and pattern words (a pack's coat words may not reuse them). */
+export const BUILTIN_COAT_WORDS: readonly string[] = [
+  ...Object.keys(FUR), 'tabby', 'striped', 'stripy', 'mackerel', 'calico', 'tortoiseshell', 'tortie', 'patchy', 'patches', 'tuxedo', 'tux',
+  'fluffy', 'longhair', 'long-haired', 'floofy', 'fuzzy', 'chonky', 'chonk', 'fat', 'chubby', 'chunky', 'plump', 'round',
+];
 const EYE_COLOURS: Readonly<Record<string, string>> = {
   green: 'leaf', yellow: 'sun', amber: 'mustard', gold: 'mustard', golden: 'mustard', orange: 'mustard', blue: 'hair-blue', copper: 'mustard',
 };
@@ -314,9 +324,11 @@ const EYE_COLOURS: Readonly<Record<string, string>> = {
  * tuxedo), `fluffy`, `chonky`, `kitten`, a size (small, big), ears (pointed, round, folded),
  * `short tail`, eye colours (`green eyes`) and pupils (`round eyes`, `slit eyes`).
  */
-function catFromShorthand(id: string, flat: readonly (readonly string[])[], fields: readonly ShorthandField[]): ShorthandResult {
+function catFromShorthand(id: string, flat: readonly (readonly string[])[], fields: readonly ShorthandField[], dog = false): ShorthandResult {
   const warnings: string[] = [];
-  const look: CatLook = { ...DEFAULT_CAT, tail: { ...DEFAULT_CAT.tail } };
+  const base = dog ? DEFAULT_DOG : DEFAULT_CAT;
+  const look: CatLook = { ...base, tail: { ...base.tail } };
+  const animal = dog ? 'dog' : 'cat';
   let furSet = false;
   let eyeSet = false;
   let stripeSet = false;
@@ -338,8 +350,8 @@ function catFromShorthand(id: string, flat: readonly (readonly string[])[], fiel
       return used;
     }
     if (key === 'ears' || has('ears') || has('ear')) {
-      for (const w of words) if (w === 'pointed' || w === 'pointy' || w === 'round' || w === 'folded' || w === 'fold') {
-        look.ears = w === 'round' ? 'round' : w === 'folded' || w === 'fold' ? 'folded' : 'pointed';
+      for (const w of words) if (w === 'pointed' || w === 'pointy' || w === 'round' || w === 'folded' || w === 'fold' || w === 'floppy' || w === 'droopy') {
+        look.ears = w === 'round' ? 'round' : w === 'folded' || w === 'fold' ? 'folded' : w === 'floppy' || w === 'droopy' ? 'floppy' : 'pointed';
         used = true;
       }
       return used || key === 'ears';
@@ -357,14 +369,24 @@ function catFromShorthand(id: string, flat: readonly (readonly string[])[], fiel
       return true;
     }
     for (const w of words) {
-      if (CAT_WORDS.includes(w)) {
-        if (w === 'kitten') look.kitten = true;
+      const coat = activeOverlay()?.coats[w];
+      if (coat) {
+        look.fur = coat.fur;
+        look.pattern = coat.pattern;
+        if (coat.marks) look.stripe = coat.marks;
+        if (coat.patches) look.patches = [...coat.patches];
+        if (coat.eyes && !eyeSet && !dog) look.eyeColor = coat.eyes;
+        furSet = true;
+        stripeSet = !!coat.marks;
+        used = true;
+      } else if (CAT_WORDS.includes(w) || DOG_WORDS.includes(w)) {
+        if (w === 'kitten' || w === 'puppy' || w === 'pup') look.kitten = true;
         used = true;
       } else if (FUR[w] && !(look.pattern === 'calico')) {
         if (!furSet || look.pattern !== 'tuxedo') {
           look.fur = FUR[w].fur;
           if (!stripeSet) look.stripe = FUR[w].stripe;
-          if (!eyeSet) look.eyeColor = FUR[w].eyes;
+          if (!eyeSet && !dog) look.eyeColor = FUR[w].eyes;
           furSet = true;
         }
         used = true;
@@ -373,18 +395,18 @@ function catFromShorthand(id: string, flat: readonly (readonly string[])[], fiel
         if (!furSet) {
           look.fur = 'hair-brown';
           look.stripe = 'hair-dark-brown';
-          look.eyeColor = 'mustard';
+          if (!dog) look.eyeColor = 'mustard';
         }
         used = true;
       } else if (w === 'calico' || w === 'tortoiseshell' || w === 'tortie' || w === 'patchy' || w === 'patches') {
         look.pattern = 'calico';
         look.fur = 'white';
-        if (!eyeSet) look.eyeColor = 'mustard';
+        if (!eyeSet && !dog) look.eyeColor = 'mustard';
         used = true;
       } else if (w === 'tuxedo' || w === 'tux') {
         look.pattern = 'tuxedo';
         look.fur = 'hair-black';
-        if (!eyeSet) look.eyeColor = 'sun';
+        if (!eyeSet && !dog) look.eyeColor = 'sun';
         furSet = true;
         used = true;
       } else if (w === 'fluffy' || w === 'longhair' || w === 'long-haired' || w === 'floofy' || w === 'fuzzy') {
@@ -406,14 +428,14 @@ function catFromShorthand(id: string, flat: readonly (readonly string[])[], fiel
   for (const words of flat) {
     const named = words.filter((w) => !FILLER.has(w));
     if (!named.length) continue;
-    if (!apply(named)) warnings.push(`character '${id}': '${words.join(' ')}' isn't a cat word (try a coat: black, white, ginger, grey, tabby, calico, tuxedo; or fluffy, chonky, kitten); skipped`);
+    if (!apply(named)) warnings.push(`character '${id}': '${words.join(' ')}' isn't a ${animal} word (try a coat: black, white, ginger, grey, brown, cream, tabby, calico, tuxedo; or fluffy, chonky, ${dog ? 'puppy' : 'kitten'}); skipped`);
   }
   for (const f of fields) {
     const words = f.items.flat().map((w) => w.toLowerCase());
     if (f.key === 'ears' || f.key === 'tail' || f.key === 'eyes') apply(words, f.key);
     else if (f.key === 'colors' || f.key === 'palette' || f.key === 'build') {
-      if (!apply(words)) warnings.push(`character '${id}': '${f.key}: ${words.join(' ')}' isn't a cat word; skipped`);
-    } else warnings.push(`character '${id}': '${f.key}' doesn't apply to a cat (cats take ears, tail, eyes, colors); skipped`);
+      if (!apply(words)) warnings.push(`character '${id}': '${f.key}: ${words.join(' ')}' isn't a ${animal} word; skipped`);
+    } else warnings.push(`character '${id}': '${f.key}' doesn't apply to a ${animal} (${animal}s take ears, tail, eyes, colors); skipped`);
   }
   return { kind: 'figure', spec: { id, rig: 'cat', colors: {}, cat: look }, warnings };
 }

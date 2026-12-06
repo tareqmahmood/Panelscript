@@ -10,10 +10,13 @@
   },
   "scripts": {
     "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/panelscript.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p playground",
     "test": "node --test test/",
     "test:update": "UPDATE_SNAPSHOTS=1 node --test test/snapshot.test.ts",
-    "render": "node scripts/render-examples.ts"
+    "render": "node scripts/render-examples.ts",
+    "gallery": "node scripts/gallery.ts",
+    "build:playground": "node scripts/build-playground.ts",
+    "dev": "node scripts/build-playground.ts --serve"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

@@ -120,10 +120,11 @@ export function drawCat(id: string, look: CatLook, mk: Make, o: CatOptions): { i
     const depth = ds.reduce((a, b) => a + b, 0) / ds.length;
     legDepth.push(depth);
     add(mk('shape', pts, `leg.${tag}`, { role: look.fur, shade: true, weight: 0.9 }), depth);
-    if (look.pattern === 'tuxedo') {
-      const sock = intersect(piece, offset(pawPiece, d.paw * 0.35));
+    if (look.pattern === 'tuxedo' || look.pattern === 'points') {
+      // white socks on a tuxedo; dark stockings to the knee on a colour-point coat
+      const sock = intersect(piece, offset(pawPiece, d.paw * (look.pattern === 'points' ? 2.2 : 0.35)));
       const sp = outline(sock, CELL * 0.6);
-      if (sp.length > 2) add(mk('shape', sp, `leg.${tag}.sock`, { role: 'white', weight: 0.7 }), depth + 0.002);
+      if (sp.length > 2) add(mk('shape', sp, `leg.${tag}.sock`, { role: look.pattern === 'points' ? look.stripe : 'white', weight: 0.7 }), depth + 0.002);
     }
     if (look.pattern === 'tabby') {
       // two bands across the lower leg
@@ -163,7 +164,8 @@ export function drawCat(id: string, look: CatLook, mk: Make, o: CatOptions): { i
     // a tail wrapped round the near side lies in front of the body (sitting, loaf)
     const wrapped = sk.tail[n - 1]![2] > sk.hips.c[2] + d.hips[2] * 0.6;
     if (wrapped && depth > -d.hips[0] * 0.5) depth = Math.max(depth, 0.5);
-    add(mk('shape', tp, 'tail', { role: look.pattern === 'calico' ? 'hair-black' : look.fur, shade: true, weight: 0.9 }), depth);
+    const tailRole = look.pattern === 'calico' ? (look.patches?.[1] ?? 'hair-black') : look.pattern === 'points' ? look.stripe : look.fur;
+    add(mk('shape', tp, 'tail', { role: tailRole, shade: true, weight: 0.9 }), depth);
     if (look.pattern === 'tabby') {
       const bands: Pt[][] = [];
       for (let i = 1; i < n; i++) {
@@ -193,12 +195,13 @@ export function drawCat(id: string, look: CatLook, mk: Make, o: CatOptions): { i
   // ---- coat patterns on the body
   if (look.pattern === 'tabby') bodyStripes(sk, d, yaw, body, look, mk, bodyDepth + 0.001, add);
   else if (look.pattern === 'calico') {
+    const [pa, pb] = look.patches ?? ['mustard', 'hair-black'];
     const spots: [Vec3, 'hips' | 'chest' | 'belly', Vec3, string][] = [
-      [[0.55, -0.75, -0.1], 'hips', [0.75, 0.6, 0.7], 'mustard'],
-      [[-0.5, -0.8, 0.25], 'chest', [0.7, 0.55, 0.6], 'hair-black'],
-      [[0.75, -0.2, 0.2], 'belly', [0.45, 0.45, 0.5], 'hair-black'],
-      [[-0.7, -0.45, -0.3], 'hips', [0.5, 0.5, 0.55], 'mustard'],
-      [[0.6, -0.5, 0.55], 'chest', [0.45, 0.5, 0.45], 'mustard'],
+      [[0.55, -0.75, -0.1], 'hips', [0.75, 0.6, 0.7], pa],
+      [[-0.5, -0.8, 0.25], 'chest', [0.7, 0.55, 0.6], pb],
+      [[0.75, -0.2, 0.2], 'belly', [0.45, 0.45, 0.5], pb],
+      [[-0.7, -0.45, -0.3], 'hips', [0.5, 0.5, 0.55], pa],
+      [[0.6, -0.5, 0.55], 'chest', [0.45, 0.5, 0.45], pa],
     ];
     spots.forEach(([u, part, rk, role], i) => {
       const b = sk[part];
@@ -207,6 +210,20 @@ export function drawCat(id: string, look: CatLook, mk: Make, o: CatOptions): { i
     });
   } else if (look.pattern === 'tuxedo') {
     surfaceSpot(sk.chest.c, d.chest, sk.chest.pitch, [0, 0.35, 0.95], [0.8, 0.85, 0.5], yaw, body, mk, 'body.bib', 'white', bodyDepth + 0.001, add);
+  } else if (look.pattern === 'spotted') {
+    // small rosettes scattered over the back and flanks (both sides; the far ones hide)
+    const spots: [Vec3, 'hips' | 'chest' | 'belly'][] = [];
+    for (const sx of [-1, 1])
+      spots.push(
+        [[0.55 * sx, -0.75, -0.2], 'hips'], [[0.85 * sx, -0.3, 0.3], 'hips'], [[0.25 * sx, -0.95, 0.35], 'belly'],
+        [[0.8 * sx, -0.45, -0.1], 'belly'], [[0.6 * sx, -0.7, 0.45], 'belly'], [[0.75 * sx, -0.55, 0.1], 'chest'],
+        [[0.35 * sx, -0.9, -0.4], 'chest'], [[0.9 * sx, 0.05, -0.35], 'hips'],
+      );
+    spots.forEach(([u, part], i) => {
+      const b = sk[part];
+      const r = part === 'hips' ? d.hips : part === 'chest' ? d.chest : d.belly;
+      surfaceSpot(b.c, r, b.pitch, u, [0.2, 0.17, 0.2], yaw, body, mk, `body.spot.${i}`, look.stripe, bodyDepth + 0.001 + i * 1e-5, add);
+    });
   }
 
   // ---- head
@@ -348,6 +365,23 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
   let top = Math.min(...headPts.map((p) => p[1]));
   for (const side of [-1, 1] as const) {
     const tag = side < 0 ? 'R' : 'L';
+    if (look.ears === 'floppy') {
+      // a dog's ear hangs from the top of the skull down its side, over the head outline; curious
+      // lifts it out a little, annoyed or scared pins it back
+      const lift = clamp(h.ears, -1, 1);
+      const root = sphere(rx, ry, rz, side * 60, 36, 0.97);
+      const len = d.ear * 1.25;
+      const dir: Vec3 = [side * (0.32 + 0.35 * Math.max(0, lift)), 1 - 0.35 * Math.max(0, lift), -0.25 - 0.3 * Math.max(0, -lift)];
+      const dl = Math.hypot(dir[0], dir[1], dir[2]);
+      const along = (t: number): Vec3 => vadd(root, [(dir[0] / dl) * len * t, (dir[1] / dl) * len * t, (dir[2] / dl) * len * t]);
+      // a tapered drop from root to tip: drawn as a capsule in screen space, so it keeps its
+      // width in every view (a flat flap would go edge-on, a line, somewhere between front and profile)
+      const w = rx * 0.34;
+      const earPts = outline(capsule(scr(along(0.08)), scr(along(0.9)), w * 0.55, w * 0.95), CELL * 0.6);
+      const near = facing([side, 0, 0.35]) > -0.15;
+      items.push({ prim: mk('shape', earPts, `ear.${tag}`, { role: look.pattern === 'points' ? look.stripe : look.fur, smooth: true, shade: true, weight: 0.9 }), band: BAND.body, depth: near ? at(1.5) : at(-1) - 0.5 });
+      continue;
+    }
     const lon = 36 * side;
     const base = (dl: number): Vec3 => {
       const lo = (lon + dl * side) * D2R;
@@ -374,8 +408,8 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
     const round = look.ears === 'round' || look.ears === 'folded';
     const earPts = round ? roundEar(tri) : tri;
     const ed = depthOf(mid);
-    items.push({ prim: mk('shape', earPts, `ear.${tag}`, { role: look.fur, smooth: round, weight: 0.9 }), band: BAND.body, depth: at(-1) - (ed < 0 ? 0.5 : 0) });
-    if (front) {
+    items.push({ prim: mk('shape', earPts, `ear.${tag}`, { role: look.pattern === 'points' ? look.stripe : look.fur, smooth: round, weight: 0.9 }), band: BAND.body, depth: at(-1) - (ed < 0 ? 0.5 : 0) });
+    if (front && look.pattern !== 'points') {
       const inset = (p: Pt, k: number): Pt => {
         const c: Pt = [(tri[0]![0] + tri[1]![0] + tri[2]![0]) / 3, (tri[0]![1] + tri[1]![1] + tri[2]![1]) / 3];
         return [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k + 0.6 * s];
@@ -408,18 +442,33 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
         if (run.length >= 2) lines.push(run);
       }
     stripeFills(lines, headPiece, 1.9 * s, look.stripe, mk, 'head.stripe', at(0.5), (p, dd) => items.push({ prim: p, band: BAND.body, depth: dd }), 0.4);
+  } else if (look.pattern === 'points') {
+    // the dark mask: muzzle, round the eyes, fading out before the forehead
+    const mz = ellipsoidPts([m.at[0], m.at[1] - m.r[1] * 0.35, m.at[2] - m.r[2] * 0.3], [m.r[0] * 1.55, m.r[1] * 1.9, m.r[2] * 1.2], (v) => v, scr);
+    if (facing([0, 0.1, 1]) > -0.2)
+      for (const [k, loop] of trace(intersect(convex(mz), headPiece), CELL * 0.6, 2).entries())
+        items.push({ prim: mk('fill', loop, `head.mask${k ? `.${k}` : ''}`, { role: look.stripe }), band: BAND.body, depth: at(0.5) });
+  } else if (look.pattern === 'spotted') {
+    for (const [i, [lo, la]] of ([[-22, 40], [20, 46], [0, 58], [-48, 22], [50, 26]] as const).entries()) {
+      const p = sphere(rx, ry, rz, lo, la, 1);
+      if (facing(normal(p, rx, ry, rz)) < 0.1) continue;
+      const pts = ellipsoidPts(p, [rx * 0.11, ry * 0.1, rz * 0.11], (v) => v, scr);
+      for (const [k, loop] of trace(intersect(convex(pts), headPiece), CELL * 0.5, 1.5).entries())
+        items.push({ prim: mk('fill', loop, `head.spot.${i}${k ? `.${k}` : ''}`, { role: look.stripe }), band: BAND.body, depth: at(0.5) });
+    }
   } else if (look.pattern === 'calico') {
+    const [pa, pb] = look.patches ?? ['mustard', 'hair-black'];
     const p = sphere(rx, ry, rz, 40, 35, 1);
     if (facing(normal(p, rx, ry, rz)) > -0.3) {
       const pts = ellipsoidPts(p, [rx * 0.55, ry * 0.55, rz * 0.5], (v) => v, scr);
       for (const [k, loop] of trace(intersect(convex(pts), headPiece), CELL * 0.6, 2).entries())
-        items.push({ prim: mk('fill', loop, `head.patch${k ? `.${k}` : ''}`, { role: 'mustard' }), band: BAND.body, depth: at(0.5) });
+        items.push({ prim: mk('fill', loop, `head.patch${k ? `.${k}` : ''}`, { role: pa }), band: BAND.body, depth: at(0.5) });
     }
     const q = sphere(rx, ry, rz, -50, 40, 1);
     if (facing(normal(q, rx, ry, rz)) > -0.3) {
       const pts = ellipsoidPts(q, [rx * 0.4, ry * 0.45, rz * 0.4], (v) => v, scr);
       for (const [k, loop] of trace(intersect(convex(pts), headPiece), CELL * 0.6, 2).entries())
-        items.push({ prim: mk('fill', loop, `head.patch2${k ? `.${k}` : ''}`, { role: 'hair-black' }), band: BAND.body, depth: at(0.5) });
+        items.push({ prim: mk('fill', loop, `head.patch2${k ? `.${k}` : ''}`, { role: pb }), band: BAND.body, depth: at(0.5) });
     }
   }
   // a pale muzzle and chin (tuxedo cats, and any dark coat so the mouth reads)
@@ -438,7 +487,7 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
   const sideS = Math.sin(h.yaw * D2R) >= 0 ? 1 : -1;
   const shx = (e.px * 0.35 * sideS + h.gaze[0] * 0.3) * ew;
   const shy = (e.py * 0.3 + h.gaze[1] * 0.3) * eh;
-  const lineRole = h.dark ? 'sheen' : undefined;
+  const lineRole = h.dark || look.pattern === 'points' ? 'sheen' : undefined;
   const fline = (pts: Pt[], part: string, w: number, rank: number, role = lineRole) => {
     if (role) addF(mk('fill', strokePoly(pts, w * 1.1 * s), part, { role }), rank);
     else addF(mk('line', pts, part, { closed: false, weight: w }), rank);
@@ -511,8 +560,10 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
   const sideOn = Math.abs(Math.sin(h.yaw * D2R)) > 0.8 && Math.abs(h.yaw) < 135;
   const nearU = -Math.sign(Math.sin(h.yaw * D2R) || 1);
   const jaw = (lat: number) => scr(sphere(rx, ry, rz, nearU * 50, lat, 0.98));
+  const dog = look.species === 'dog';
   if (mouthVisible && sideOn) {
-    addF(mk('shape', [scr(muz(0, -0.72, 0.1)), scr(muz(nearU * 0.3, -0.62, 0.05)), scr(muz(0, -0.3, 0.1))], 'face.nose', { role: 'blush', smooth: true, weight: 0.8 }), 25);
+    if (dog) addF(mk('shape', ellipsePts(0, 0, 1, 1, 12).map(([x, y]) => scr(muz(x * 0.22, -0.62 + y * 0.2, 0.12))), 'face.nose', { role: 'hair-black', weight: 0.8 }), 25);
+    else addF(mk('shape', [scr(muz(0, -0.72, 0.1)), scr(muz(nearU * 0.3, -0.62, 0.05)), scr(muz(0, -0.3, 0.1))], 'face.nose', { role: 'blush', smooth: true, weight: 0.8 }), 25);
     const smile = clamp(e.mc, -1, 1);
     const tip = scr(muz(0, 0.12, 0.08));
     if (e.mo > 0.15) {
@@ -532,7 +583,9 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
       mouth = mid;
     }
   } else if (mouthVisible) {
-    addF(mk('shape', [scr(muz(-0.24, -0.66, 0.08)), scr(muz(0.24, -0.66, 0.08)), scr(muz(0, -0.36, 0.08))], 'face.nose', { role: 'blush', smooth: true, weight: 0.8 }), 25);
+    // a dog's nose is a big dark button; a cat's a small pink triangle
+    if (dog) addF(mk('shape', ellipsePts(0, 0, 1, 1, 14).map(([x, y]) => scr(muz(x * 0.34, -0.58 + y * 0.2, 0.1))), 'face.nose', { role: 'hair-black', weight: 0.8 }), 25);
+    else addF(mk('shape', [scr(muz(-0.24, -0.66, 0.08)), scr(muz(0.24, -0.66, 0.08)), scr(muz(0, -0.36, 0.08))], 'face.nose', { role: 'blush', smooth: true, weight: 0.8 }), 25);
     const smile = clamp(e.mc, -1, 1);
     const skew = e.skew;
     if (e.mo > 0.15) {
@@ -572,7 +625,7 @@ function drawCatHead(look: CatLook, d: CatDims, mk: Make, h: HeadIn): { items: I
   }
   // whiskers: three each side, drooping when sad, lifted when pleased or curious
   const droop = clamp(-e.mc * 0.25 + e.py * 0.1, -0.3, 0.35);
-  for (const side of [-1, 1] as const) {
+  for (const side of dog ? [] : ([-1, 1] as const)) {
     const root0 = muz(side * 0.78, 0.0, 0);
     if (facing(normal(vadd(root0, [0, 0, -m.at[2] * 0.5]), rx, ry, rz)) < -0.05 && muzzleFacing < 0.5) continue;
     if (facing([side, 0, 0.6]) < -0.35) continue;

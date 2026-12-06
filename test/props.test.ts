@@ -127,9 +127,13 @@ test('diagnostics: unknown props and surfaces suggest the nearest name; one-word
   assert.ok(codes(`${HEAD}panel wide: office\n  mia (holding)\n`).includes('E-MISSING-VALUE'));
   // a placement written at column 1 is a misplaced panel line, not a broken definition
   assert.ok(codes(`${HEAD}prop laptop on desk\n`).includes('E-NOT-INDENTED'));
-  // with a pack in use, an unknown prop may come from the pack
-  assert.deepEqual(errors(`use: office-pack\n${HEAD}panel wide: office\n  mia (holding stapler)\n`), []);
-  assert.ok(codes(`use: office-pack\n${HEAD}panel wide: office\n  mia (holding stapler)\n`).includes('W-PACK-PROP'));
+  // packs are loaded, so an unknown pack and an unknown prop are both errors with a fix
+  assert.ok(codes(`use: office-pack\n${HEAD}panel wide: office\n  mia (holding stapler)\n`).includes('E-UNKNOWN-PACK'));
+  e = errors(`use: office\n${HEAD}panel wide: office\n  mia (holding stapler)\n`);
+  assert.deepEqual(e.map((x) => x.code), ['E-UNKNOWN-PROP']);
+  // a prop an unused pack provides: the fix says which pack
+  e = errors(`${HEAD}panel wide: office\n  mia (holding coffee-machine)\n`);
+  assert.equal(e[0]!.fix, "pack 'office' has prop 'coffee-machine': add 'use: office' at the top of the script");
 });
 
 test('definitions: a script prop overrides a built-in with a warning; unsafe SVG is an error at its line', () => {

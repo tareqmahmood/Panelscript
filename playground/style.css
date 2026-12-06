@@ -1,0 +1,102 @@
+:root {
+  --paper: #fffdf8;
+  --ink: #1b1a19;
+  --muted: #6b6560;
+  --rule: #e4ddd0;
+  --panel: #fbf7ee;
+  --err: #b3261e;
+  --warn: #8a5a00;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 var(--sans); }
+
+a { color: var(--ink); }
+
+header.site {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem;
+  padding: 1rem 1.25rem 0.75rem; border-bottom: 2px solid var(--ink);
+}
+header.site h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
+header.site .tagline { margin: 0; color: var(--muted); flex: 1 1 auto; }
+header.site nav a { font-weight: 600; }
+
+.workspace {
+  display: grid; gap: 1rem; padding: 1rem 1.25rem;
+  grid-template-columns: minmax(300px, 2fr) 3fr;
+  align-items: start;
+}
+
+.output-pane { position: sticky; top: 0.75rem; }
+.pane { min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2.25rem; }
+.label { font-weight: 600; }
+.style-pick { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); }
+
+select, button {
+  font: inherit; color: var(--ink); background: var(--paper);
+  border: 1.5px solid var(--ink); border-radius: 6px; padding: 0.3rem 0.7rem; cursor: pointer;
+}
+button:hover:not(:disabled), select:hover { background: var(--panel); }
+button:disabled { opacity: 0.4; cursor: default; }
+button:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 2px;
+}
+
+textarea {
+  width: 100%; height: 62vh; min-height: 18rem; resize: vertical;
+  font: 13.5px/1.55 var(--mono); tab-size: 2;
+  color: var(--ink); background: #fff; border: 1.5px solid var(--ink); border-radius: 6px;
+  padding: 0.75rem; white-space: pre; overflow: auto;
+}
+
+.diagnostics { list-style: none; margin: 0; padding: 0; border: 1.5px solid var(--rule); border-radius: 6px; max-height: 14rem; overflow: auto; }
+.diagnostics li { border-bottom: 1px solid var(--rule); }
+.diagnostics li:last-child { border-bottom: 0; }
+.diagnostics button {
+  display: grid; grid-template-columns: 4.5rem 1fr; gap: 0 0.5rem; width: 100%; text-align: left;
+  border: 0; border-radius: 0; padding: 0.4rem 0.6rem; background: transparent; font-size: 0.9rem;
+}
+.diagnostics .loc { font-family: var(--mono); font-weight: 600; }
+.diagnostics .fix { grid-column: 2; color: var(--muted); font-family: var(--mono); font-size: 0.85rem; }
+.diagnostics .error .loc { color: var(--err); }
+.diagnostics .warning .loc { color: var(--warn); }
+.diagnostics li.note { padding: 0.4rem 0.6rem; color: var(--muted); font-size: 0.9rem; }
+
+.status { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+.strip-box { background: #fff; border: 1.5px solid var(--rule); border-radius: 6px; padding: 0.5rem; transition: opacity 0.15s; }
+.strip-box.stale { opacity: 0.45; }
+.strip-box img { display: block; width: 100%; height: auto; }
+
+.examples { padding: 0.5rem 1.25rem 1rem; border-top: 1px solid var(--rule); }
+.examples h2 { font-size: 1.1rem; margin: 0.75rem 0; }
+.gallery {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.gallery button {
+  display: flex; flex-direction: column; gap: 0.35rem; width: 100%; height: 100%; padding: 0.4rem;
+  border: 1.5px solid var(--rule); background: #fff; text-align: left;
+}
+.gallery button:hover { border-color: var(--ink); background: #fff; }
+.gallery img { display: block; width: 100%; aspect-ratio: 12 / 5; object-fit: contain; object-position: top; background: var(--paper); }
+.gallery span { font-weight: 600; font-size: 0.9rem; }
+
+footer.site { padding: 1rem 1.25rem 2rem; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--rule); }
+footer.site p { margin: 0; max-width: 60rem; }
+.noscript { padding: 1rem 1.25rem; }
+
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: 1fr; padding: 0.75rem; }
+  .output-pane { position: static; }
+  header.site, .examples, footer.site { padding-left: 0.75rem; padding-right: 0.75rem; }
+  textarea { height: 45vh; max-height: 28rem; min-height: 14rem; }
+  .gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+}

@@ -7,6 +7,8 @@ import { loadPropView } from '../props/index.ts';
 import { Diags, didYouMean, suggest } from './diag.ts';
 import { IDENT, NUMBER } from './lines.ts';
 import { checkStyleValues } from './style-check.ts';
+import { EMPTY_PACKS, loadPacks, providerOf } from '../packs/index.ts';
+import type { Pack, PackKind, PackSet } from '../packs/index.ts';
 import {
   BALLOON_WORDS, BUILTIN_EMOTIONS, BUILTIN_POSES, BUILTIN_PROPS, BUILTIN_STYLES, builtinPoseInfo, CHARACTER_KEYS, EMOTION_KEYS,
   expandLimbs, FACE_CHANNELS, LOOK_DIRECTIONS, PLANNED_EMOTIONS, PLANNED_POSES, POSE_CHANNELS, POSE_LAYERS,
@@ -25,11 +27,29 @@ export interface Ctx {
   emotions: Map<string, Source>;
   chars: Set<string>;
   props: Set<string>;
-  packs: string[];
+  /** Packs in use (validated, merged). */
+  packs: PackSet;
+  /** Pack ids in use, and packs passed by the caller (for "add 'use: x'" hints). */
+  using: string[];
+  extra: readonly Pack[];
 }
 
-export function resolve(ast: Script, d: Diags): void {
-  const ctx: Ctx = { d, poses: new Map(), emotions: new Map(), chars: new Set(), props: new Set(BUILTIN_PROPS), packs: ast.use.map((u) => u.value) };
+export interface ResolveOptions {
+  /** The caller's own packs (renderScript(text, { packs })), available to `use:` alongside the built-ins. */
+  packs?: readonly Pack[];
+}
+
+export function resolve(ast: Script, d: Diags, opts: ResolveOptions = {}): void {
+  const extra = opts.packs ?? [];
+  const using = ast.use.map((u) => u.value);
+  const loaded = using.length ? loadPacks(using, extra) : { set: EMPTY_PACKS, problems: [] };
+  for (const p of loaded.problems) {
+    const at = ast.use[p.index]!.loc;
+    if (p.code.startsWith('W-')) d.warn(p.code, at, p.message, p.fix);
+    else d.error(p.code, at, p.message, p.fix);
+  }
+  const packs = loaded.set;
+  const ctx: Ctx = { d, poses: new Map(), emotions: new Map(), chars: new Set(), props: new Set(BUILTIN_PROPS), packs, using, extra };
   for (const n of BUILTIN_POSES) {
     const info = builtinPoseInfo(n);
     ctx.poses.set(n, { source: 'builtin', layer: info?.layer, limbs: info?.limbs ?? [] });
@@ -37,12 +57,16 @@ export function resolve(ast: Script, d: Diags): void {
   for (const [n, layer] of Object.entries(PLANNED_POSES)) ctx.poses.set(n, { source: 'planned', layer, limbs: [] });
   for (const n of BUILTIN_EMOTIONS) ctx.emotions.set(n, 'builtin');
   for (const n of PLANNED_EMOTIONS) ctx.emotions.set(n, 'planned');
+  for (const [n, def] of Object.entries(packs.poses)) ctx.poses.set(n, { source: 'pack', layer: def.layer, limbs: expandLimbs(Object.keys(def.limbs ?? {})) });
+  for (const n of Object.keys(packs.emotions)) ctx.emotions.set(n, 'pack');
+  for (const n of Object.keys(packs.props)) ctx.props.add(n);
+  for (const n of Object.keys(packs.characters)) ctx.chars.add(n);
 
   definitions(ast, ctx);
   styles(ast, ctx);
   // values, checked with the Inker's own rules once names and keys are known to be good
   if (!d.list.some((x) => x.severity === 'error' && /^E-(UNKNOWN-STYLE|STYLE-CYCLE|DUPLICATE-STYLE|MISSING-VALUE)/.test(x.code)))
-    checkStyleValues(ast.styles, d);
+    checkStyleValues(ast.styles, d, packs.styles);
   for (const p of ast.poses) poseBlock(p, ctx);
   for (const e of ast.emotions) emotionBlock(e, ctx);
   for (const c of ast.characters) {
@@ -91,6 +115,19 @@ function definitions(ast: Script, ctx: Ctx): void {
   dup('pose', ast.poses, BUILTIN_POSES, true);
   dup('emotion', ast.emotions, BUILTIN_EMOTIONS, true);
   dup('style', ast.styles, BUILTIN_STYLES);
+  // a script definition with a pack's name wins over the pack (characters refine, like the cast)
+  const fromPack = (kind: PackKind, list: { id: Token }[]) => {
+    for (const { id } of list) {
+      const owner = ctx.packs.owner.get(`${kind}:${id.value}`);
+      if (owner)
+        d.warn('W-OVERRIDES-PACK', id.loc, `'${id.value}' is also a ${kind} in pack '${owner}'; this script's definition overrides it`,
+          `remove this definition to use the pack's '${id.value}', or rename it, e.g. '${id.value}-2'`);
+    }
+  };
+  fromPack('pose', ast.poses);
+  fromPack('emotion', ast.emotions);
+  fromPack('style', ast.styles);
+  fromPack('prop', ast.props.filter((p, i, a) => a.findIndex((q) => q.id.value === p.id.value) === i));
   props(ast, ctx);
   for (const c of ast.characters) {
     if (RESERVED.has(c.id.value.toLowerCase()))
@@ -151,18 +188,18 @@ function styles(ast: Script, ctx: Ctx): void {
 }
 
 function styleRef(t: Token, ast: Script, ctx: Ctx): void {
-  if (BUILTIN_STYLES.includes(t.value) || ast.styles.some((s) => s.id.value === t.value)) return;
-  const all = [...BUILTIN_STYLES, ...ast.styles.map((s) => s.id.value)];
-  if (ctx.packs.length)
-    ctx.d.warn('W-PACK-STYLE', t.loc, `style '${t.value}' is not built in or defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
-      suggest(t.value, all) ? `did you mean '${suggest(t.value, all)}'?` : `define it: 'style ${t.value} extends hybrid:'`);
-  else
-    ctx.d.error('E-UNKNOWN-STYLE', t.loc, `unknown style '${t.value}'`,
-      suggest(t.value, all) ? `did you mean '${suggest(t.value, all)}'?` : `use one of: ${all.join(', ')}, or define 'style ${t.value} extends hybrid:'`);
+  const packStyles = Object.keys(ctx.packs.styles);
+  if (BUILTIN_STYLES.includes(t.value) || packStyles.includes(t.value) || ast.styles.some((s) => s.id.value === t.value)) return;
+  const all = [...BUILTIN_STYLES, ...packStyles, ...ast.styles.map((s) => s.id.value)];
+  const guess = suggest(t.value, all);
+  ctx.d.error('E-UNKNOWN-STYLE', t.loc, `unknown style '${t.value}'`,
+    guess ? `did you mean '${guess}'?` : packHint(ctx, 'style', t.value) ?? `use one of: ${all.join(', ')}, or define 'style ${t.value} extends hybrid:'`);
 }
 
-function packList(ctx: Ctx): string {
-  return ctx.packs.map((p) => `'${p}'`).join(' or ');
+/** "pack 'noir' has it: add 'use: noir'", when an available pack that isn't in use provides the name. */
+function packHint(ctx: Ctx, kind: PackKind, name: string): string | undefined {
+  const id = providerOf(kind, name, ctx.using, ctx.extra);
+  return id ? `pack '${id}' has ${kind} '${name}': add 'use: ${id}' at the top of the script` : undefined;
 }
 
 /** Loc of word i of an item (approximate if the source had runs of spaces). */
@@ -178,10 +215,7 @@ function poseBlock(b: PoseBlock, ctx: Ctx): void {
   if (!layer) d.error('E-MISSING-LAYER', { ...b.loc, col: b.loc.endCol - 1 }, 'a pose needs a layer after its colon', "write 'pose <id>: gesture' (layers: base, modifier, gesture)");
   else if (!POSE_LAYERS.includes(layer.value as PoseLayer))
     d.error('E-UNKNOWN-LAYER', layer.loc, `'${layer.value}' is not a pose layer (base, modifier, gesture)`, didYouMean(layer.value, POSE_LAYERS));
-  if (rig && !RIGS.includes(rig.value)) {
-    if (ctx.packs.length) d.warn('W-PACK-RIG', rig.loc, `rig '${rig.value}' is not built in; assuming pack ${packList(ctx)} provides it`, didYouMean(rig.value, RIGS));
-    else d.warn('W-UNKNOWN-RIG', rig.loc, `'${rig.value}' is not a known rig or rig class`, didYouMean(rig.value, RIGS));
-  }
+  if (rig && !RIGS.includes(rig.value)) d.warn('W-UNKNOWN-RIG', rig.loc, `'${rig.value}' is not a known rig or rig class`, didYouMean(rig.value, RIGS));
   for (const f of fields)
     if (!POSE_CHANNELS.includes(f.key))
       d.warn('W-UNKNOWN-CHANNEL', keyLoc(f), `'${f.key}' is not a known pose channel`, didYouMean(f.key, POSE_CHANNELS, 14));
@@ -244,15 +278,14 @@ function unknownWord(name: string, loc: Loc, ctx: Ctx, only?: 'pose' | 'emotion'
   const vocab = vocabulary(ctx).filter((v) => !only || v.kind === only);
   const guess = suggest(name, vocab.map((v) => v.name));
   const kind = guess ? vocab.find((v) => v.name === guess)!.kind : only;
+  const hint = guess ? undefined : (only !== 'emotion' ? packHint(ctx, 'pose', name) : undefined) ?? (only !== 'pose' ? packHint(ctx, 'emotion', name) : undefined);
   const fix = guess
     ? `did you mean '${guess}'?`
-    : /^[a-z_][\w-]*$/.test(name)
+    : hint
+      ? hint
+      : /^[a-z_][\w-]*( [a-z_][\w-]*)*$/.test(name)
       ? `define it first ('emotion ${name}:' or 'pose ${name}: gesture' with indented lines), or use a built-in: ${[...BUILTIN_POSES, ...BUILTIN_EMOTIONS].join(', ')}`
       : `items are a pose, view or emotion with an optional weight 0..1, e.g. 'tired 0.8'; built-ins: ${[...BUILTIN_POSES, ...BUILTIN_EMOTIONS].join(', ')}`;
-  if (ctx.packs.length) {
-    ctx.d.warn('W-PACK-WORD', loc, `'${name}' is not a built-in or script-defined ${only ?? 'pose, view or emotion'}; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`, fix);
-    return;
-  }
   const code = kind === 'pose' ? 'E-UNKNOWN-POSE' : kind === 'emotion' ? 'E-UNKNOWN-EMOTION' : kind === 'view' ? 'E-UNKNOWN-VIEW' : 'E-UNKNOWN-WORD';
   ctx.d.error(code, loc, `unknown ${kind ?? 'word'} '${name}'`, fix);
 }
@@ -289,13 +322,8 @@ function props(ast: Script, ctx: Ctx): void {
 function propRef(t: Token, ctx: Ctx): void {
   if (ctx.props.has(t.value)) return;
   const guess = suggest(t.value, ctx.props);
-  if (ctx.packs.length) {
-    ctx.d.warn('W-PACK-PROP', t.loc, `prop '${t.value}' is not built in or defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
-      guess ? `did you mean '${guess}'?` : `or define it: 'prop ${t.value}: <svg viewBox="0 0 100 100">...</svg>'`);
-    return;
-  }
   ctx.d.error('E-UNKNOWN-PROP', t.loc, `unknown prop '${t.value}'`,
-    guess ? `did you mean '${guess}'?` : `define it first ('prop ${t.value}: <svg viewBox="0 0 100 100">...</svg>'), or use a built-in: ${BUILTIN_PROPS.join(', ')}`);
+    guess ? `did you mean '${guess}'?` : packHint(ctx, 'prop', t.value) ?? `define it first ('prop ${t.value}: <svg viewBox="0 0 100 100">...</svg>'), or use a built-in: ${BUILTIN_PROPS.join(', ')}`);
 }
 
 function propBeat(b: PropBeat, ctx: Ctx): void {
@@ -353,12 +381,8 @@ function holdItem(rest: string, loc: Loc, ctx: Ctx): Item {
 function charRef(t: Token, ctx: Ctx, role: string): void {
   if (ctx.chars.has(t.value)) return;
   const guess = suggest(t.value, ctx.chars);
-  if (ctx.packs.length)
-    ctx.d.warn('W-PACK-CHARACTER', t.loc, `${role} '${t.value}' is not defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
-      guess ? `did you mean '${guess}'?` : `or define it: 'character ${t.value}: short, palette teal'`);
-  else
-    ctx.d.error('E-UNKNOWN-CHARACTER', t.loc, `${role} '${t.value}' is not defined`,
-      guess ? `did you mean '${guess}'?` : `define it before the panels: 'character ${t.value}: short, palette teal'`);
+  ctx.d.error('E-UNKNOWN-CHARACTER', t.loc, `${role} '${t.value}' is not defined`,
+    guess ? `did you mean '${guess}'?` : packHint(ctx, 'character', t.value) ?? `define it before the panels: 'character ${t.value}: short, palette teal'`);
 }
 
 // ---- parenthetical items ------------------------------------------------------------------------

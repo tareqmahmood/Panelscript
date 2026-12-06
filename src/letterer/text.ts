@@ -70,7 +70,12 @@ export function parseText(text: string, upper: boolean): { chars: string; emph: 
  */
 const PRONOUN_I = /^[“‘"'(\[¿¡…—-]*I(?:[’'](?:M|LL|D|VE))?[.,!?…;:”’"')\]—-]*$/;
 
-export function shapeWords(text: string, upper: boolean): Word[] {
+/**
+ * Words as positioned glyphs. `pitch` > 0 sets every glyph in a fixed cell of that many em,
+ * centred, with no kerning: a typewriter feel from the one lettering font.
+ */
+export function shapeWords(text: string, upper: boolean, pitch = 0): Word[] {
+  const cell = pitch > 0 ? pitch * UPM : 0;
   const out: Word[] = [];
   let br = false;
   for (const w of parseText(text, upper)) {
@@ -88,6 +93,11 @@ export function shapeWords(text: string, upper: boolean): Word[] {
       const key: FaceKey = run.emph ? 'emph' : 'bold';
       for (const ch of run.chars) {
         const g = glyph(key, plainI && ch === 'I' ? 'l' : ch);
+        if (cell) {
+          glyphs.push({ g, x: x + (cell - g.adv) / 2 });
+          x += cell;
+          continue;
+        }
         if (prev) x += kernOf(prev, g);
         glyphs.push({ g, x });
         x += g.adv;
@@ -113,14 +123,15 @@ export interface Metrics {
   bottom: number;
 }
 
-export function metrics(style: ResolvedStyle, size: number): Metrics {
+export function metrics(style: ResolvedStyle, size: number, o: { upper?: boolean; pitch?: number } = {}): Metrics {
   const k = size / UPM;
-  const upper = style.type.case === 'upper';
+  const upper = o.upper ?? style.type.case === 'upper';
   const fd = face('bold').data;
-  const ls = style.type.letterSpacing * (size / style.type.size);
+  // fixed pitch: the cell carries the spacing, and a space is one cell wide
+  const ls = o.pitch ? 0 : style.type.letterSpacing * (size / style.type.size);
   return {
     size, k, ls,
-    space: glyph('bold', ' ').adv * k * 0.92 + ls,
+    space: o.pitch ? o.pitch * UPM * k : glyph('bold', ' ').adv * k * 0.92 + ls,
     lineH: style.type.lineHeight * size,
     top: upper ? fd.capHeight * k : 0.74 * size,
     bottom: upper ? 0.03 * size : 0.2 * size,

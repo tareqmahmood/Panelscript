@@ -14,17 +14,23 @@ import { unknown } from './vocab.ts';
 
 /** What a cat looks like: coat, pattern, build and features (from the shorthand words). */
 export interface CatLook {
+  /** A dog is the same quadruped with a longer muzzle and legs, hanging ears, a black nose and no whiskers. */
+  species?: 'cat' | 'dog';
   /** Palette role of the base coat. */
   fur: string;
-  pattern: 'plain' | 'tabby' | 'calico' | 'tuxedo';
-  /** Palette role of tabby stripes (a darker shade of the coat). */
+  /** points: dark ears, mask, socks and tail (Siamese); spotted: small dark spots (Bengal). */
+  pattern: 'plain' | 'tabby' | 'calico' | 'tuxedo' | 'points' | 'spotted';
+  /** Palette role of tabby stripes, colour points or spots (a darker shade of the coat). */
   stripe: string;
+  /** Calico patch colours (default mustard and black). */
+  patches?: [string, string];
   fluffy: boolean;
   chonky: boolean;
   kitten: boolean;
   /** Overall scale: small 0.85, average 1, big 1.15. */
   size: number;
-  ears: 'pointed' | 'round' | 'folded';
+  /** floppy: a dog's hanging ears. */
+  ears: 'pointed' | 'round' | 'folded' | 'floppy';
   /** Tail length (1 = long) and curl (0..1, how much the tip hooks). */
   tail: { length: number; curl: number };
   /** Pupil kit: vertical slits (default) or round. Wide eyes (fear, surprise) always go round. */
@@ -36,6 +42,12 @@ export interface CatLook {
 export const DEFAULT_CAT: CatLook = {
   fur: 'hair-grey', pattern: 'plain', stripe: 'sheen', fluffy: false, chonky: false, kitten: false, size: 1,
   ears: 'pointed', tail: { length: 1, curl: 0.3 }, eyes: 'slit', eyeColor: 'leaf',
+};
+
+/** A dog: golden, floppy-eared, round brown eyes, a wagging tail. */
+export const DEFAULT_DOG: CatLook = {
+  species: 'dog', fur: 'mustard', pattern: 'plain', stripe: 'hair-auburn', fluffy: false, chonky: false, kitten: false, size: 1.12,
+  ears: 'floppy', tail: { length: 0.8, curl: 0.15 }, eyes: 'round', eyeColor: 'hair-dark-brown',
 };
 
 /** Cat dimensions in px (body frame), from the look. */
@@ -69,7 +81,8 @@ export interface CatDims {
 export function catDims(look: CatLook): CatDims {
   const s = look.size * (look.kitten ? 0.66 : 1);
   const hs = look.size * (look.kitten ? 0.86 : 1);
-  const leg = s * (look.chonky ? 0.9 : 1) * (look.kitten ? 0.92 : 1);
+  const dog = look.species === 'dog';
+  const leg = s * (look.chonky ? 0.9 : 1) * (look.kitten ? 0.92 : 1) * (dog ? 1.06 : 1);
   const bw = look.chonky ? 1.5 : 1;
   const bh = look.chonky ? 1.22 : 1;
   const fl = look.fluffy ? 1.08 : 1;
@@ -92,10 +105,11 @@ export function catDims(look: CatLook): CatDims {
     paw: 3.5 * s * (look.chonky ? 1.1 : 1),
     neck: 10 * s,
     head: [13.5 * hs, 11.6 * hs, 12 * hs],
-    muzzle: { at: [0, 3.4 * hs, 9.8 * hs], r: [6.2 * hs, 4.3 * hs, 5.0 * hs] },
-    ear: 10.5 * hs * (look.ears === 'folded' ? 0.6 : look.kitten ? 1.1 : 1),
+    // a dog's muzzle is longer and deeper: it reads in profile and front alike
+    muzzle: dog ? { at: [0, 4.2 * hs, 12.2 * hs], r: [5.8 * hs, 4.9 * hs, 7.6 * hs] } : { at: [0, 3.4 * hs, 9.8 * hs], r: [6.2 * hs, 4.3 * hs, 5.0 * hs] },
+    ear: 10.5 * hs * (look.ears === 'folded' ? 0.6 : look.ears === 'floppy' ? 1.15 : look.kitten ? 1.1 : 1),
     tail: [9.5, 9.5, 9, 8.5].map((v) => v * s * tl),
-    tailW: [5.4 * s * (look.fluffy ? 1.7 : 1), 3.8 * s * (look.fluffy ? 1.9 : 1)],
+    tailW: [5.4 * s * (look.fluffy ? 1.7 : 1) * (dog ? 1.1 : 1), 3.8 * s * (look.fluffy ? 1.9 : 1) * (dog ? 0.8 : 1)],
   };
 }
 

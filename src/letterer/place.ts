@@ -74,6 +74,11 @@ export interface Env {
   crowded?: boolean;
   /** How strongly earlier balloons are pulled up to leave room below (raised when order breaks). */
   rise?: number;
+  /**
+   * Second-pass search: also keep top-edge states alive (see zoneOfBody). Set only when the plain
+   * search left a balloon somewhere very costly, e.g. a reply over another speaker's torso.
+   */
+  tops?: boolean;
 }
 
 /**
@@ -455,6 +460,17 @@ interface State {
 }
 
 /**
+ * Beam diversity zones: thirds of the panel across and, in a `tops` search, whether the balloon
+ * hugs the top edge. A first balloon pushed right up to the top costs a longer tail now but can
+ * leave the room a reply needs above the heads, so that state must survive long enough to prove it.
+ */
+function zoneOfBody(b: Body, env: Env): number {
+  const x = Math.max(0, Math.min(2, Math.floor((3 * b.cx) / env.W)));
+  if (!env.tops) return x;
+  return x + (b.cy - b.B < env.margin + env.size * 1.5 ? 0 : 3);
+}
+
+/**
  * Small deterministic beam search: items in reading order, each tried at every candidate
  * position and wrap variant; the best few partial layouts survive to the next item.
  */
@@ -517,7 +533,7 @@ export function search(env: Env, beam = env.crowded ? 12 : 8, perState = env.cro
       // And the best spot for every wrap in each third of the panel: a costlier shape or spot now
       // can leave room for the balloons read after it.
       if (it.idx < env.items.length - 1) {
-        const zoneOf = (p: Placement): number => Math.max(0, Math.min(2, Math.floor((3 * p.body.cx) / env.W)));
+        const zoneOf = (p: Placement): number => zoneOfBody(p.body, env);
         const have = new Set(picked.map((q) => `${it.levels[it.level]!.indexOf(q.p.v)}:${zoneOf(q.p)}`));
         const tried = new Map<string, number>();
         for (const s of scored) {
@@ -556,11 +572,24 @@ export function search(env: Env, beam = env.crowded ? 12 : 8, perState = env.cro
     // survives, so a costlier shape or spot that leaves room for later balloons is still around
     // to prove it; the last places go to the best remaining states.
     const kept: State[] = [];
+    // first the best state in each zone, whatever its wrap: a first balloon right at the top
+    // edge may cost more now and still be the only way to fit the reply above the heads
+    if (env.tops && it.idx < env.items.length - 1) {
+      const zones = new Set<number>();
+      for (const st of next) {
+        if (kept.length >= beam - 2) break;
+        const z = zoneOfBody(st.placed[st.placed.length - 1]!.body, env);
+        if (zones.has(z)) continue;
+        zones.add(z);
+        kept.push(st);
+      }
+    }
     const groups = new Map<Variant, Set<number>>();
     for (const st of next) {
+      if (kept.includes(st)) continue;
       if (kept.length >= beam - 2) break;
       const last = st.placed[st.placed.length - 1]!;
-      const zone = Math.max(0, Math.min(2, Math.floor((3 * last.body.cx) / env.W)));
+      const zone = zoneOfBody(last.body, env);
       let g = groups.get(last.v);
       if (!g) groups.set(last.v, (g = new Set()));
       if (g.has(zone)) continue;

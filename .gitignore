@@ -3,3 +3,4 @@ dist/
 *.png
 !docs/**/*.png
 out/
+playground/dist/

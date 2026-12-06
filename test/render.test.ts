@@ -64,10 +64,13 @@ test('unknown setting words warn and are skipped', () => {
   assert.ok(r.svg.includes('<svg x="'));
 });
 
-test('rigs not drawn yet render as a labelled placeholder with a warning; cats and robots are drawn', () => {
-  const r = renderScript('character rufus: dog, small\npanel wide: park\n  rufus (standing): "Woof."\n');
-  assert.ok(r.warnings.some((w) => w.includes('dog characters')), r.warnings.join('\n'));
-  assert.ok(r.svg.includes('rufus: dog (not drawn yet)'));
+test('rigs not drawn yet render as a labelled placeholder with a warning; cats, dogs and robots are drawn', () => {
+  const r = renderScript('character tweet: bird, small\npanel wide: park\n  tweet (standing): "Tweet."\n');
+  assert.ok(r.warnings.some((w) => w.includes('bird characters')), r.warnings.join('\n'));
+  assert.ok(r.svg.includes('tweet: bird (not drawn yet)'));
+  const d = renderScript('character rufus: dog, small\npanel wide: park\n  rufus (standing): "Woof."\n');
+  assert.deepEqual(d.warnings, []);
+  assert.ok(!d.svg.includes('not drawn yet') && d.svg.includes('panel-1-rufus'));
   const f = renderScript(read('firmware-update.panel'));
   assert.ok(!f.svg.includes('not drawn yet'));
   assert.ok(f.svg.includes('panel-1-pip') && f.svg.includes('panel-1-bolt'));

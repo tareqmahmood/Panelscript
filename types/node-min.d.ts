@@ -12,6 +12,7 @@ declare module 'node:assert/strict' {
     deepEqual(a: unknown, b: unknown, message?: string): void;
     notEqual(a: unknown, b: unknown, message?: string): void;
     match(s: string, re: RegExp, message?: string): void;
+    doesNotMatch(s: string, re: RegExp, message?: string): void;
     throws(fn: () => unknown, expected?: RegExp | ((e: unknown) => boolean), message?: string): void;
   };
   export default assert;
@@ -23,12 +24,26 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, opts?: { recursive?: boolean }): void;
   export function readdirSync(path: string): string[];
   export function existsSync(path: string): boolean;
+  export function copyFileSync(src: string, dest: string): void;
+  export function rmSync(path: string, opts?: { recursive?: boolean; force?: boolean }): void;
+  export function statSync(path: string): { size: number; isDirectory(): boolean; isFile(): boolean };
 }
 declare module 'node:path' {
   export function join(...p: string[]): string;
   export function dirname(p: string): string;
   export function basename(p: string, ext?: string): string;
   export function resolve(...p: string[]): string;
+  export function extname(p: string): string;
+  export const sep: string;
+}
+declare module 'node:http' {
+  interface IncomingMessage { url?: string; method?: string }
+  interface ServerResponse {
+    writeHead(status: number, headers?: Record<string, string>): ServerResponse;
+    end(data?: string | Uint8Array): void;
+  }
+  interface Server { listen(port: number, host: string, cb?: () => void): Server; close(cb?: () => void): void }
+  export function createServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Server;
 }
 declare module 'node:crypto' {
   interface Hash {

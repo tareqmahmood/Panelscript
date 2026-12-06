@@ -1,4 +1,5 @@
 import { unknown } from './vocab.ts';
+import { activeOverlay } from './overlay.ts';
 
 /**
  * Bone direction in the body frame (doc section 4): swing 0 = down, 90 = forward, 180 = up;
@@ -34,10 +35,11 @@ export interface LimbPose {
    * (forearm level in front, at desk height), 'elbow' (the other arm's elbow, arms folded under a
    * thinking hand), 'present' (forearm forward at chest height, the hand holding something out),
    * 'present-low' (the second hand when holding two things: a little lower and nearer the body,
-   * so the two props don't overlap in profile). `pole` is the body-frame direction the elbow bends
+   * so the two props don't overlap in profile), 'ear' (the hand at the side of the head, on a call:
+   * that hand takes the first held prop). `pole` is the body-frame direction the elbow bends
    * toward (x mirrored per side).
    */
-  reach?: { at: 'face' | 'chin' | 'hip' | 'desk' | 'elbow' | 'present' | 'present-low'; pole: [number, number, number] };
+  reach?: { at: 'face' | 'chin' | 'ear' | 'hip' | 'desk' | 'elbow' | 'present' | 'present-low'; pole: [number, number, number] };
   /** Hindlimb only: the other leg's angles when the legs differ (running). */
   alt?: { upper?: LimbAngles; lower?: LimbAngles };
 }
@@ -172,6 +174,11 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
 
 export const POSE_NAMES = Object.keys(POSES);
 
+/** A pose by name: built-in, or from a pack in use (see overlay.ts). */
+export function poseDef(name: string): PoseDef | undefined {
+  return Object.prototype.hasOwnProperty.call(POSES, name) ? POSES[name] : activeOverlay()?.poses[name];
+}
+
 export interface ResolvedPose {
   support: 'stand' | 'sit';
   limbs: Record<LimbChannel, LimbPose>;
@@ -185,15 +192,15 @@ export interface ResolvedPose {
 export function composePose(names: readonly string[]): ResolvedPose {
   const defs = names.map((n) => {
     const key = n.trim().toLowerCase();
-    const d = POSES[key];
-    if (!d) unknown('pose', n, POSE_NAMES);
+    const d = poseDef(key);
+    if (!d) unknown('pose', n, [...POSE_NAMES, ...Object.keys(activeOverlay()?.poses ?? {})]);
     return [key, d] as const;
   });
   const bases = defs.filter(([, d]) => d.layer === 'base');
   if (bases.length > 1)
     throw new Error(`Poses "${bases.map(([n]) => n).join('" and "')}" are both base poses; use exactly one (e.g. "sitting, pointing").`);
   const preferred = defs.map(([, d]) => d.prefers).find((p) => p !== undefined);
-  const base = bases[0]?.[1] ?? POSES[preferred ?? 'standing'] ?? POSES.standing!;
+  const base = bases[0]?.[1] ?? poseDef(preferred ?? 'standing') ?? POSES.standing!;
   const limbs = {} as Record<LimbChannel, LimbPose>;
   const expand = (src: PoseDef['limbs'], into: (ch: LimbChannel, lp: LimbPose) => void) => {
     for (const [ch, lp] of Object.entries(src ?? {}) as [LimbChannel | 'forelimb.both', LimbPose][]) {
@@ -229,6 +236,8 @@ export function composePose(names: readonly string[]): ResolvedPose {
  * Two: both free arms (the second a little lower). Arms a gesture uses keep the gesture.
  */
 export function applyHolding(pose: ResolvedPose, count: number): void {
+  // a gesture with the hand at the ear (on a call) holds the first prop itself
+  count -= (['forelimb.primary', 'forelimb.other'] as const).filter((ch) => pose.limbs[ch]?.reach?.at === 'ear').length;
   const free = (['forelimb.primary', 'forelimb.other'] as const).filter((ch) => !pose.owner[ch] || pose.owner[ch] === 'holding');
   if (count <= 0 || !free.length) return;
   const use = free.slice(0, Math.min(count, 2));

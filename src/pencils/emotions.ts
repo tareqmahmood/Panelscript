@@ -1,4 +1,5 @@
 import { unknown } from './vocab.ts';
+import { activeOverlay } from './overlay.ts';
 
 /**
  * Face parameters (prototype vector + `mw`, mouth width):
@@ -64,8 +65,13 @@ export const EMOTIONS: Readonly<Record<string, FaceParams>> = {
 export const EMOTION_NAMES = Object.keys(EMOTIONS);
 export const FACE_PARAM_NAMES = Object.keys(EMOTIONS.neutral!) as (keyof FaceParams)[];
 
+/** An emotion vector by name: built-in, or from a pack in use (see overlay.ts). */
+export function emotionVec(name: string): FaceParams | undefined {
+  return Object.prototype.hasOwnProperty.call(EMOTIONS, name) ? EMOTIONS[name] : activeOverlay()?.emotions[name];
+}
+
 /** Clamp ranges for face-value overrides (`wide 1`, `blush 0.8`). */
-const RANGE: Record<keyof FaceParams, [number, number]> = {
+export const FACE_RANGE: Readonly<Record<keyof FaceParams, [number, number]>> = {
   brow: [-1, 1], browH: [-1, 1], lid: [0, 1], wide: [0, 1], happy: [0, 1], px: [-1, 1], py: [-1, 1],
   mc: [-1, 1], mo: [0, 1], skew: [-1, 1], blush: [0, 1], mw: [-1, 1], wob: [0, 1], sweat: [0, 1], ears: [-1, 1],
 };
@@ -75,8 +81,8 @@ export function withFace(base: FaceParams, over: Partial<Record<string, number>>
   if (!over) return base;
   const out = { ...base };
   for (const [k, v] of Object.entries(over)) {
-    if (!(k in RANGE) || typeof v !== 'number' || !Number.isFinite(v)) continue;
-    const [lo, hi] = RANGE[k as keyof FaceParams];
+    if (!(k in FACE_RANGE) || typeof v !== 'number' || !Number.isFinite(v)) continue;
+    const [lo, hi] = FACE_RANGE[k as keyof FaceParams];
     out[k as keyof FaceParams] = Math.max(lo, Math.min(hi, v));
   }
   return out;
@@ -84,7 +90,7 @@ export function withFace(base: FaceParams, over: Partial<Record<string, number>>
 
 /** [('tired', .8)] -> parameters. Weights below 1 are topped up with neutral (the prototype's blend()). */
 export function blend(spec: readonly (readonly [string, number])[]): FaceParams {
-  for (const [n] of spec) if (!EMOTIONS[n]) unknown('emotion', n, EMOTION_NAMES);
+  for (const [n] of spec) if (!emotionVec(n)) unknown('emotion', n, [...EMOTION_NAMES, ...Object.keys(activeOverlay()?.emotions ?? {})]);
   let list = [...spec];
   let total = list.reduce((s, [, w]) => s + w, 0);
   if (total < 1) {
@@ -93,7 +99,7 @@ export function blend(spec: readonly (readonly [string, number])[]): FaceParams 
   }
   const out = Object.fromEntries(Object.keys(EMOTIONS.neutral!).map((k) => [k, 0])) as unknown as FaceParams;
   for (const [name, w] of list) {
-    const p = EMOTIONS[name]!;
+    const p = emotionVec(name)!;
     for (const k of Object.keys(p) as (keyof FaceParams)[]) out[k] += (p[k] * w) / total;
   }
   return out;

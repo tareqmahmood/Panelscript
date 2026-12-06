@@ -39,17 +39,26 @@ export function robotTorso(mk: Make, proj: Projector, pelvis: Vec3, neck: Vec3, 
     out.push({ prim: mk('shape', f.pts, `torso.${f.name}`, { role: shell, smooth: false, shade: f.name !== 'front' }), band: BAND.body, depth: 0 });
   const front = faces.find((f) => f.name === 'front');
   if (front && front.facing > 0.25) {
-    // a panel with two lights on the chest
+    // a control panel, kept asymmetric so it never reads as a second face: a narrow dark panel
+    // off to one side with a column of square buttons, and a dial knob beside it
     const at = (u: number, v: number): Pt => {
       const q = view(vadd(vadd(vadd(c, [u * hw, 0, 0]), down, v * hh), fwd, hd + 0.3));
       return [q[0], q[1]];
     };
-    const panel = [at(-0.5, -0.62), at(0.5, -0.62), at(0.5, -0.08), at(-0.5, -0.08)];
+    const panel = [at(-0.62, -0.68), at(-0.12, -0.68), at(-0.12, -0.02), at(-0.62, -0.02)];
     out.push({ prim: mk('shape', panel, 'torso.panel', { role: ROBOT_ROLES.screen, smooth: false, weight: 0.8 }), band: BAND.body, depth: 0.01 });
-    const k = clamp(front.facing, 0.3, 1);
-    for (const [i, u] of [-0.22, 0.22].entries()) {
-      const q = at(u, -0.35);
-      out.push({ prim: mk('shape', ellipsePts(q[0], q[1], hw * 0.13 * k, hw * 0.13, 10), `torso.light.${i}`, { role: i ? ROBOT_ROLES.led : accent, weight: 0.6 }), band: BAND.body, depth: 0.02 });
+    for (const [i, [v, role]] of ([[-0.53, ROBOT_ROLES.led], [-0.35, accent], [-0.17, 'red']] as const).entries()) {
+      const b = 0.09;
+      const sq = [at(-0.37 - b * 1.3, v - b), at(-0.37 + b * 1.3, v - b), at(-0.37 + b * 1.3, v + b), at(-0.37 - b * 1.3, v + b)];
+      out.push({ prim: mk('shape', sq, `torso.button.${i}`, { role, smooth: false, weight: 0.5 }), band: BAND.body, depth: 0.02 });
+    }
+    if (front.facing > 0.45) {
+      const k = clamp(front.facing, 0.3, 1);
+      const d = at(0.33, -0.4);
+      const r = hw * 0.16;
+      out.push({ prim: mk('shape', ellipsePts(d[0], d[1], r * k, r, 14), 'torso.dial', { role: ROBOT_ROLES.limb, weight: 0.7 }), band: BAND.body, depth: 0.02 });
+      const tip = at(0.33 + 0.1, -0.4 - 0.12);
+      out.push({ prim: mk('line', [d, tip], 'torso.dial.tick', { closed: false, weight: 0.7 }), band: BAND.body, depth: 0.03 });
     }
   }
   // hip block, under the chest

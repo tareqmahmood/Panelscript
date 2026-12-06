@@ -49,23 +49,33 @@ export interface FrameOpts {
   indoor?: boolean;
   /** False when the panel has no balloons or captions: close-ups may then fill more of it. */
   lettered?: boolean;
+  /**
+   * Room the lettering needs above the heads, as a fraction of the panel height (wide and medium
+   * shots). Below HEADROOM it changes nothing; above it the heads come down (up to MAX_HEADROOM),
+   * so a narrow panel with two stacked balloons keeps them off the figures.
+   */
+  headroom?: number;
 }
+
+/** The most headroom lettering may claim: heads never drop below the middle of the panel. */
+export const MAX_HEADROOM = 0.46;
 
 export function frame(shot: { size: ShotSize; angle?: ShotAngle }, panel: { w: number; h: number }, subjects: readonly Subject[], opts: FrameOpts = {}): Camera {
   const { w, h } = panel;
+  const room = Math.min(MAX_HEADROOM, Math.max(HEADROOM, opts.headroom ?? HEADROOM));
   let cam: Camera;
   if (subjects.length === 0) {
     const s = (h * 0.55) / 160;
     cam = { s, tx: w / 2, ty: h * 0.86, horizonY: 0, w, h };
-  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false);
-  else if (shot.size === 'medium') cam = medium(w, h, subjects);
+  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false, room);
+  else if (shot.size === 'medium') cam = medium(w, h, subjects, room);
   else cam = closeUp(w, h, subjects, shot.size === 'extreme close-up', opts.lettered ?? true);
 
   if (shot.angle === 'low angle') cam = scaleAbout(cam, w / 2, h, 1.1);
   else if (shot.angle === 'high angle') cam = scaleAbout(cam, w / 2, h * 0.35, 0.88);
 
   const close = shot.size === 'close-up' || shot.size === 'extreme close-up';
-  cam = keepHeads(cam, subjects, close ? MIN_TOP : shot.angle === 'low angle' ? HEADROOM - 0.06 : HEADROOM - 0.02, close);
+  cam = keepHeads(cam, subjects, close ? MIN_TOP : shot.angle === 'low angle' ? room - 0.06 : room - 0.02, close);
 
   // Horizon: outdoors it sits a little above the ground line, never off the bottom of the panel,
   // so a close-up still shows the same hills behind the shoulders. Indoors it is the back wall base.
@@ -89,11 +99,11 @@ function union(subjects: readonly Subject[]) {
   return { x0, x1, y0, top };
 }
 
-function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean): Camera {
+function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean, room = HEADROOM): Camera {
   const u = union(subjects);
   const height = Math.max(-u.top, 60);
   const groundP = h * 0.86;
-  let s = (groundP - h * HEADROOM) / height;
+  let s = (groundP - h * room) / height;
   // A wide shot shows the place: at least ~380 world px across outdoors (a room reads at ~280),
   // and the whole group with margin.
   const minWorld = indoor ? Math.max(280, u.x1 - u.x0 + 110) : Math.max(380, u.x1 - u.x0 + 140);
@@ -102,11 +112,11 @@ function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolea
   return { s, tx: w / 2 - cx * s, ty: groundP, horizonY: 0, w, h };
 }
 
-function medium(w: number, h: number, subjects: readonly Subject[]): Camera {
+function medium(w: number, h: number, subjects: readonly Subject[], room = HEADROOM): Camera {
   const u = union(subjects);
   const height = Math.max(-u.top, 60);
-  // heads at HEADROOM, the panel bottom cuts about a fifth of the figure height above the ground
-  let s = (h * (1 - HEADROOM)) / (height * 0.8);
+  // heads at the headroom line, the panel bottom cuts about a fifth of the figure height above the ground
+  let s = (h * (1 - room)) / (height * 0.8);
   // heads (with shoulder room) must fit; hands and feet may be cropped at the sides
   const r = Math.max(...subjects.map((q) => q.head.r));
   const hx0 = Math.min(...subjects.map((q) => q.head.cx));
@@ -114,7 +124,7 @@ function medium(w: number, h: number, subjects: readonly Subject[]): Camera {
   const span = Math.max(hx1 - hx0 + 3.6 * r, (u.x1 - u.x0) * 0.85) + 20;
   s = Math.min(s, (w * 0.9) / span);
   const cx = (Math.max(u.x0, hx0 - 2 * r) + Math.min(u.x1, hx1 + 2 * r)) / 2;
-  const headP = h * HEADROOM;
+  const headP = h * room;
   return { s, tx: w / 2 - cx * s, ty: headP - u.top * s, horizonY: 0, w, h };
 }
 

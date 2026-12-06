@@ -1,0 +1,22 @@
+title: Quick Sync
+use: office
+
+character kenji: average, slim, fair skin, fade, blazer, palette navy
+character priya: short, skin brown, long wavy black hair, cardigan, palette teal
+character diego: average, broad, skin tan, locs, moustache, t-shirt, palette red
+character noor: average, skin olive, hijab, palette navy
+
+panel wide: war room
+  prop sticky-wall, near kenji
+  kenji (standing, presenting, joyful): "Quick sync. Five minutes, tops."
+  priya (standing, curious)
+
+panel medium: war room
+  diego (standing, on phone, holding phone, worried) whispers: "Can't talk. I'm in a five-minute meeting."
+
+panel medium: war room
+  caption: "Ninety minutes later."
+  priya (standing, burnt-out)
+  kenji (standing, presenting, joyful): "Which brings us to slide two."
+
+panel close-up: noor (deadpan): "Let's take this offline."

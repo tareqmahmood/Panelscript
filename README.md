@@ -37,6 +37,12 @@ rest: staging, seating, who faces whom, camera framing, balloon placement and ta
 
 More in [`examples/`](examples/).
 
+## Try it
+
+**[Open the playground](https://tareqmahmood.github.io/Panelscript/)**: edit a script and watch the
+strip redraw, switch styles, load the examples, and share a link (the script travels in the URL)
+or download SVG/PNG. Everything runs in your browser. Locally: `npm run dev`.
+
 ## What's in it
 
 - **Script** – forgiving parser; mistakes come back as `line:col` with a suggested fix
@@ -47,6 +53,7 @@ More in [`examples/`](examples/).
   extend them. Restrokes any SVG in the house style: wobble, palette snap, halftone dots.
 - **Letterer** – speech, thought, whisper, shout, captions and SFX, lettered as paths in
   Comic Neue; balloons never cover faces and tails point at the speaker.
+- **Packs** – vocabulary as data (`use: office`): styles, characters, poses, emotions, props; see [docs/packs.md](docs/packs.md).
 
 ## Status
 

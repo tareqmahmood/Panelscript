@@ -8,11 +8,15 @@ import type { Prim } from '../core/prim.ts';
 import { seedOf } from '../core/prng.ts';
 import { createInkContext, DEFAULT_STYLE, FONT_STACKS, ink } from '../inker/index.ts';
 import type { ResolvedStyle } from '../inker/index.ts';
-import { letter } from '../letterer/index.ts';
+import { letter, letteringHeight } from '../letterer/index.ts';
 import type { BalloonRequest, Box, Speaker } from '../letterer/index.ts';
 import { stageStrip } from '../pencils/index.ts';
 import type { StagedPanel } from '../pencils/index.ts';
 import { builtinProp, primsBox, propBook } from '../props/index.ts';
+import type { PropSource } from '../props/index.ts';
+import { loadPacks } from '../packs/index.ts';
+import type { Pack, PackSet } from '../packs/index.ts';
+import { withOverlay } from '../pencils/index.ts';
 import { parse } from '../script/index.ts';
 import type { Diagnostic, Panel, Script } from '../script/index.ts';
 import { layoutStrip } from './layout.ts';
@@ -25,6 +29,11 @@ export interface RenderOptions {
   style?: string;
   /** Strip width in px (default 1200). */
   width?: number;
+  /**
+   * Your own packs (plain data, see docs/packs.md). A script turns one on with `use: <id>`, like
+   * the built-in packs (office, pets, noir).
+   */
+  packs?: readonly Pack[];
 }
 
 export interface RenderResult {
@@ -49,7 +58,7 @@ function widthOf(opts: RenderOptions): number {
 
 /** Parse and render. Parse errors produce an SVG listing them instead of throwing. */
 export function renderScript(text: string, opts: RenderOptions = {}): RenderResult {
-  const { ast, diagnostics } = parse(text);
+  const { ast, diagnostics } = parse(text, opts.packs ? { packs: opts.packs } : {});
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) return { svg: errorSvg(errors, widthOf(opts)), diagnostics, warnings: [] };
   const r = renderAst(ast, opts);
@@ -58,12 +67,23 @@ export function renderScript(text: string, opts: RenderOptions = {}): RenderResu
 
 /** Render a parsed script. Never throws for content problems; they become warnings. */
 export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
+  const { set: packs, problems } = loadPacks(ast.use.map((u) => u.value), opts.packs ?? []);
+  return withOverlay(packs.overlay, () => {
+    const r = renderWith(ast, opts, packs);
+    // the parser reports pack problems with line numbers; renderAst on its own lists them here
+    for (const p of problems) r.warnings.unshift(`${p.message}${p.fix ? ` (fix: ${p.fix})` : ''}`);
+    r.warnings = dedupe(r.warnings);
+    return r;
+  });
+}
+
+function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderResult {
   const warnings: string[] = [];
-  const book = new StyleBook(ast.styles);
+  const book = new StyleBook(ast.styles, packs.styles);
   const stripStyle = book.get(opts.style ?? ast.style?.value ?? DEFAULT_STYLE);
-  const plan = planScript(ast);
+  const plan = planScript(ast, packs);
   warnings.push(...plan.warnings);
-  const propsOf = propBookFor(ast);
+  const propsOf = propBookFor(ast, packs);
   warnings.push(...propsOf.warnings);
   const people = plan.panels.map((pp) => (pp.subjects && pp.panel.shot.size.includes('close') ? pp.subjects.length : pp.chars.length));
   const layout = layoutStrip(ast.panels.map((p) => p.shot.size), { width: widthOf(opts), gutter: stripStyle.panel.gutter, title: !!ast.title?.value, people });
@@ -78,6 +98,10 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
       chars: pp.chars,
       subjects: pp.subjects,
       lettered: pp.panel.beats.some((b) => b.kind === 'caption' || b.kind === 'sfx' || (b.kind === 'character' && !!b.text)) || !!pp.panel.subject?.text,
+      // room for the lettering above the heads: the camera brings heads down when balloons need it
+      ...(pp.panel.shot.size === 'wide' || pp.panel.shot.size === 'medium'
+        ? { headroom: letteringHeight(letterRequests(pp.panel), styles[i]!, layout.panels[i]!.w) / layout.panels[i]!.h }
+        : {}),
       props: pp.props,
     })),
     plan.cast,
@@ -125,15 +149,33 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
   return { svg, diagnostics: [], warnings: dedupe(warnings) };
 }
 
-/** Prop drawings the script uses (built-ins, or the script's own drawing of that id). */
-function propBookFor(ast: Script): ReturnType<typeof propBook> {
+/** The balloons and captions of a panel, in reading order, for measuring. */
+function letterRequests(panel: Panel): { kind: BalloonRequest['kind']; text: string }[] {
+  const out: { kind: BalloonRequest['kind']; text: string }[] = [];
+  for (const b of [...(panel.subject ? [panel.subject] : []), ...panel.beats]) {
+    if (b.kind === 'character') {
+      if (b.text) out.push({ kind: b.balloon ?? 'speech', text: b.text.value });
+    } else if (b.kind !== 'prop') out.push({ kind: b.kind, text: b.text.value });
+  }
+  return out;
+}
+
+/** Prop drawings the script uses (built-ins, pack props, or the script's own drawing of that id). */
+function propBookFor(ast: Script, packs: PackSet): ReturnType<typeof propBook> {
   const used = new Set<string>();
   for (const p of ast.panels)
     for (const b of [...(p.subject ? [p.subject] : []), ...p.beats]) {
       if (b.kind === 'prop') used.add(b.prop.value);
       else if (b.kind === 'character') for (const it of b.items) if (it.kind === 'hold') used.add(it.prop.value);
     }
-  const defs = ast.props.map((d) => ({ id: d.id.value, svg: d.svg.value, view: d.view, height: d.height, grip: d.grip }));
+  const defs: PropSource[] = ast.props.map((d) => ({ id: d.id.value, svg: d.svg.value, view: d.view, height: d.height, grip: d.grip }));
+  // pack props, unless the script draws its own of that id
+  for (const [id, p] of Object.entries(packs.props)) {
+    if (defs.some((d) => d.id === id)) continue;
+    const base = { id, ...(p.height !== undefined ? { height: p.height } : {}), ...(p.grip ? { grip: p.grip } : {}) };
+    defs.push({ ...base, svg: p.svg, view: 'front' });
+    if (p.side) defs.push({ ...base, svg: p.side, view: 'side' });
+  }
   const book = propBook(defs.filter((d) => used.has(d.id)));
   for (const id of used) {
     if (book.props.has(id) || defs.some((d) => d.id === id)) continue;

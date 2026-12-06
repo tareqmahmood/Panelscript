@@ -3,7 +3,9 @@
  * mention, and one PanelPlan per panel (filtered poses, built-in emotions, look and view).
  * Everything the engine can't draw yet becomes a warning, never an exception.
  */
-import { CAST, CAT_POSES, EMOTIONS, FACE_PARAM_NAMES, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
+import { CAST, CAT_POSES, FACE_PARAM_NAMES, emotionVec, parseSetting, poseDef, specFromShorthand } from '../pencils/index.ts';
+import type { PackSet } from '../packs/index.ts';
+import { EMPTY_PACKS } from '../packs/index.ts';
 import type { CastEntry, CharPlan, PropPlacement, Setting } from '../pencils/index.ts';
 import type { CharacterBeat, EmotionBlock, Panel, Script, SizeWord } from '../script/index.ts';
 
@@ -47,7 +49,7 @@ function emotionExpander(blocks: readonly EmotionBlock[], warn: (m: string) => v
   const warned = new Set<string>();
   const expand = (name: string, w: number, depth: number, out: Expanded): void => {
     // a script emotion with a built-in's name overrides the built-in
-    if (EMOTIONS[name] && !byId.has(name)) {
+    if (emotionVec(name) && !byId.has(name)) {
       out.emotions.push([name, w]);
       return;
     }
@@ -77,7 +79,7 @@ function emotionExpander(blocks: readonly EmotionBlock[], warn: (m: string) => v
   };
 }
 
-export function planScript(ast: Script): Plan {
+export function planScript(ast: Script, packs: PackSet = EMPTY_PACKS): Plan {
   const warnings: string[] = [];
   const warnOnce = (() => {
     const seen = new Set<string>();
@@ -92,8 +94,10 @@ export function planScript(ast: Script): Plan {
   // ---- cast
   const cast: Record<string, CastEntry> = {};
   for (const c of ast.characters) {
-    const fields = c.fields.map((f) => ({ key: f.key, name: f.name, items: f.items.map((w) => w.words) }));
-    const r = specFromShorthand(c.id.value, c.traits.map((t) => t.words), fields);
+    // a script character with a pack character's id starts from the pack's words, then refines them
+    const base = packs.characters[c.id.value];
+    const fields = [...(base?.fields ?? []), ...c.fields.map((f) => ({ key: f.key, name: f.name, items: f.items.map((w) => w.words) }))];
+    const r = specFromShorthand(c.id.value, [...(base?.traits ?? []), ...c.traits.map((t) => t.words)], fields);
     for (const w of r.warnings) warnOnce(w);
     cast[c.id.value] = r;
   }
@@ -102,7 +106,9 @@ export function planScript(ast: Script): Plan {
   for (const id of order) {
     if (cast[id]) continue;
     const ref = CAST[id];
+    const pc = packs.characters[id];
     if (ref) cast[id] = { kind: 'figure', spec: ref, warnings: [] };
+    else if (pc) cast[id] = specFromShorthand(id, pc.traits, pc.fields);
   }
 
   const emotionsOf = emotionExpander(ast.emotions, warnOnce);
@@ -147,12 +153,12 @@ export function planScript(ast: Script): Plan {
       const isCat = entry?.kind === 'figure' && entry.spec.rig === 'cat';
       for (const it of b.items) {
         if (it.kind === 'pose') {
-          if (POSES[it.name] || (isCat && CAT_POSES[it.name])) {
+          if (poseDef(it.name) || (isCat && CAT_POSES[it.name])) {
             c.poses.push(it.name);
             if (it.target) c.pointAt = it.target.value;
           } else if (CAT_POSES[it.name]) {
             warnOnce(`panel ${pi + 1}: '${it.name}' is a cat pose; ${id} isn't a cat, so it's skipped`);
-          } else if (customPoses.has(it.name)) {
+          } else if (customPoses.has(it.name) && !poseDef(it.name)) {
             warnOnce(`pose '${it.name}' is defined in the script but custom poses aren't drawn yet; skipped`);
           } // planned poses: the parser already warned (they render as standing)
         } else if (it.kind === 'view') c.view = it.name;
@@ -171,7 +177,7 @@ export function planScript(ast: Script): Plan {
         }
       }
       const key = `${setting.room}#${id}`;
-      const base = c.poses.find((n) => (POSES[n] ?? CAT_POSES[n])?.layer === 'base');
+      const base = c.poses.find((n) => (poseDef(n) ?? CAT_POSES[n])?.layer === 'base');
       if (base) lastBase.set(key, base);
       else if (!b.items.some((it) => it.kind === 'pose') && lastBase.has(key)) c.poses.unshift(lastBase.get(key)!);
       chars.push(c);

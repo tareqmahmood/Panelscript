@@ -202,10 +202,16 @@ test(`broken scripts (${BROKEN.length}): exact code, position and a fix`, () => 
   }
 });
 
-test('packs: unknown names become warnings, not errors', () => {
-  const r = parse('use: pets\npanel wide: x\n  pip (zoomies, purring): "Mrrp."');
-  assert.deepEqual(errors(r.diagnostics), []);
-  assert.deepEqual(r.diagnostics.map((d) => d.code).sort(), ['W-PACK-CHARACTER', 'W-PACK-WORD', 'W-PACK-WORD']);
+test('packs: names resolve against the loaded packs; anything else is an error with a fix', () => {
+  // office provides 'presenting' and 'deadpan'; 'zoomies' is nowhere
+  let r = parse('use: office\ncharacter mia: short\npanel wide: x\n  mia (presenting, deadpan, zoomies): "Q3."');
+  assert.deepEqual(errors(r.diagnostics).map((d) => d.code), ['E-UNKNOWN-WORD']);
+  // without the pack, the fix names it
+  r = parse('character mia: short\npanel wide: x\n  mia (presenting)');
+  assert.equal(errors(r.diagnostics)[0]!.fix, "pack 'office' has pose 'presenting': add 'use: office' at the top of the script");
+  // pack names get did-you-mean
+  r = parse('use: offce\npanel wide: x');
+  assert.deepEqual([errors(r.diagnostics)[0]!.code, errors(r.diagnostics)[0]!.fix], ['E-UNKNOWN-PACK', "did you mean 'office'?"]);
 });
 
 test('planned vocabulary warns; script definitions resolve', () => {

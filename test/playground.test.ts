@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// playground/share.ts uses browser globals (CompressionStream, btoa, Blob) that Node also has.
+// Imported by a computed path so the root typecheck (no DOM lib) doesn't pull it in.
+const sharePath = '../playground/share.ts';
+const share = async (): Promise<{ encodeScript(t: string): Promise<string>; decodeScript(h: string): Promise<string | null> }> =>
+  import(sharePath);
+
+test('playground share link: script round-trips through the URL hash, unicode included', async () => {
+  const { encodeScript, decodeScript } = await share();
+  const text = readFileSync('examples/absolutely-right.panel', 'utf8') + '\n# café ☕ 日本 — ✓\n';
+  const enc = await encodeScript(text);
+  assert.match(enc, /^z=[A-Za-z0-9_-]+$/);
+  assert.ok(enc.length < text.length, 'deflate should shrink a script');
+  assert.equal(await decodeScript('#' + enc), text);
+  assert.equal(await decodeScript('t=aGk'), 'hi');
+  assert.equal(await decodeScript('#z=!!!garbage'), null);
+  assert.equal(await decodeScript(''), null);
+  assert.equal(await decodeScript('#something-else'), null);
+});
+
+test('playground page: strict CSP, no external origins, no innerHTML', () => {
+  const html = readFileSync('playground/index.html', 'utf8');
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
+  assert.match(html, /Claude does the pencils\. Panelscript inks and letters\./);
+  // Only the GitHub repo link may point off-site; no CDN scripts, styles or fonts.
+  const external = [...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(external, ['https://github.com/tareqmahmood/Panelscript']);
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'no inline scripts');
+  const main = readFileSync('playground/main.ts', 'utf8');
+  assert.doesNotMatch(main, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+test('playground build leaves out jeff-dean-facts', () => {
+  const build = readFileSync('scripts/build-playground.ts', 'utf8');
+  assert.match(build, /EXCLUDED = new Set\(\['jeff-dean-facts'\]\)/);
+});

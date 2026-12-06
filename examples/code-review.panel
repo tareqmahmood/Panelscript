@@ -1,0 +1,21 @@
+title: Code Review
+use: pets
+
+character amara: tall, slim, skin deep, box braids, dress, palette red
+character zuri: kid, skin brown, coily puffs, dress, palette teal
+
+panel wide: office, evening
+  amara (sitting, typing, facing left, happy 0.4): "Last bug. Then I'm free."
+  void (loaf, profile left, smug)
+
+panel medium: office, evening
+  void (standing, profile left, curious)
+  sfx: "TAP TAP TAP"
+  amara (sitting, horrified): "Void, NO!"
+
+panel wide: office, evening
+  byte (sitting, facing right, joyful): "Woof!"
+  zuri (standing, arms raised, joyful): "Byte approved it!"
+
+panel close-up: amara (tired)
+  caption: "Merged: 47 files changed, all of them semicolons."

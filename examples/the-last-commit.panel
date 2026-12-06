@@ -1,0 +1,21 @@
+title: The Last Commit
+use: noir
+style: noir
+
+character grace: short, elderly, skin deep, white coily puff, round glasses, cardigan, palette red
+character rex: tall, skin light, shaggy dark brown hair, full beard, hoodie, palette mustard
+
+panel wide: rainy street
+  caption: "The city never sleeps. Neither does prod."
+  rex (standing, facing right, worried)
+
+panel medium: detective office
+  grace (sitting, arms crossed, unimpressed): "So. The build broke at midnight."
+  rex (standing, worried): "I just bumped a dependency."
+
+panel medium: detective office
+  grace (standing, pointing at rex, annoyed): "Minor version?"
+  rex (standing, embarrassed): "Major."
+
+panel close-up: grace (smug)
+  caption: "Case closed. The lockfile never lies."

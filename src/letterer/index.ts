@@ -13,6 +13,9 @@ import type { GlyphRef } from './font.ts';
 import { glyphDef, glyphId } from './font.ts';
 import type { Env, Item, Placement, Variant } from './place.ts';
 import { headOf, readsBefore, search } from './place.ts';
+
+/** A balloon's soft cost above this triggers the second, top-edge search (a reply over a body costs ~400). */
+const SOFT_RETRY = 300;
 import type { Body } from './shapes.ts';
 import {
   burstPts, cloudPts, dashes, fitSuperellipse, mergeTail, outlinePrim, outlinePrims, radiusAt, rectPtsDense, resampleClosed,
@@ -84,7 +87,7 @@ function wrapMemo(words: readonly Word[], m: ReturnType<typeof metrics>, maxW: n
 
 /** All wrap variants for one request at one font size and padding scale, best first. */
 function variantsAt(kind: BalloonKind, words: readonly Word[], style: ResolvedStyle, size: number, padScale: number, level: number, W: number, seed: number): Variant[] {
-  const m = metrics(style, size);
+  const m = kind === 'caption' ? metrics(style, size, { upper: style.caption.case === 'upper', pitch: style.caption.pitch }) : metrics(style, size);
   const pad = style.balloon.padding * size * padScale;
   const inner = W - 2 * Math.max(6, style.type.size * 0.5);
   if (kind === 'sfx') {
@@ -260,7 +263,7 @@ function balloonPrims(p: Placement, it: Item, style: ResolvedStyle, seed: number
       return ring(burstPts(b.cx, b.cy, b.iA, b.iB, spike, seed, tip), { weight: wt * 1.15, seed, id }, tip ? [tip] : []);
     }
     case 'caption':
-      return ring(rectPtsDense(b.cx - b.A, b.cy - b.B, b.A * 2, b.B * 2), { fill: 'lamp', weight: wt, seed, id });
+      return ring(rectPtsDense(b.cx - b.A, b.cy - b.B, b.A * 2, b.B * 2), { fill: style.caption.fill, weight: wt, seed, id });
     case 'sfx':
       return [];
   }
@@ -280,6 +283,40 @@ function connector(a: Body, b: Body, size: number, seed: number, id: string, sty
 /** Fix suggestions, worded for whoever wrote the script. */
 const FIX_CROWDED = 'fix: split the panel in two, shorten the text, or use a wider shot';
 
+/**
+ * How much panel height the lettering needs above the figures, in px: each balloon or caption at
+ * its preferred wrap (as `letter` would set it in a panel this wide), packed into rows left to
+ * right in reading order (balloons sit side by side when the panel is wide enough, and stack
+ * when it isn't), plus a tail's length under the last row. SFX are lettered over the art and
+ * don't count. The camera uses this to leave room above the heads.
+ */
+export function letteringHeight(requests: readonly { kind: BalloonKind; text: string }[], style: ResolvedStyle, W: number): number {
+  const margin = Math.max(6, style.type.size * 0.5);
+  const gap = style.type.size * 0.6;
+  const boxes: { w: number; h: number }[] = [];
+  for (const r of requests) {
+    if (r.kind === 'sfx' || !r.text.trim()) continue;
+    const words = r.kind === 'caption' ? shapeWords(r.text, style.caption.case === 'upper', style.caption.pitch) : shapeWords(r.text, style.type.case === 'upper');
+    if (!words.length) continue;
+    const v = variantsAt(r.kind, words, style, sizeFor(r.kind, style), 1, 0, W, 0)[0];
+    if (v) boxes.push({ w: 2 * v.A, h: 2 * v.B });
+  }
+  if (!boxes.length) return 0;
+  let total = margin;
+  let rowW = 0;
+  let rowH = 0;
+  for (const b of boxes) {
+    if (rowW > 0 && rowW + gap + b.w > W - 2 * margin) {
+      total += rowH + gap;
+      rowW = 0;
+      rowH = 0;
+    }
+    rowW += (rowW > 0 ? gap : 0) + b.w;
+    rowH = Math.max(rowH, b.h);
+  }
+  return total + rowH + style.type.size * 1.6;
+}
+
 export function letter(input: LetterInput): LetterOutput {
   const { style, panel } = input;
   const W = panel.w;
@@ -297,7 +334,7 @@ export function letter(input: LetterInput): LetterOutput {
     // A speaker's consecutive lines become linked balloons (one tail, joined by a neck).
     const prev = items[idx - 1];
     const link = prev && speaker && prev.speaker === speaker && prev.kind === req.kind && LINKABLE.includes(req.kind) ? idx - 1 : -1;
-    const words = shapeWords(req.text, upper || req.kind === 'sfx');
+    const words = req.kind === 'caption' ? shapeWords(req.text, style.caption.case === 'upper', style.caption.pitch) : shapeWords(req.text, upper || req.kind === 'sfx');
     const levels = buildLevels(req.kind, words, style, W, H, seedOf(input.seed, 'sfx', req.order));
     items.push({ idx, req, kind: req.kind, speaker, link, levels, level: 0 });
   });
@@ -323,7 +360,14 @@ export function letter(input: LetterInput): LetterOutput {
   let best: Placement[] = [];
   let bestKey = Infinity;
   for (let round = 0; round < 12 && items.length; round++) {
-    const placed = search(env);
+    let placed = search(env);
+    // A balloon left somewhere very costly (a reply over another speaker's body, say): search again
+    // keeping top-edge layouts alive, and take that if it's better overall.
+    if (placed.some((p) => p.soft > SOFT_RETRY)) {
+      const alt = search({ ...env, tops: true });
+      const sum = (ps: Placement[]) => ps.reduce((a, p) => a + p.hard * 1e6 + p.order * 1e4 + p.soft, 0);
+      if (sum(alt) < sum(placed)) placed = alt;
+    }
     // A follow-on with no room to link: move the pair's tail onto the follow-on and retry.
     const stuck = placed.filter((p) => p.unlinked && !items[p.item]!.tailLast);
     if (stuck.length) {

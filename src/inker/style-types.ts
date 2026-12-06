@@ -25,6 +25,10 @@ export type Palette = Record<PaletteRole, Hex>;
 export const LINE_TOOLS = ['pen', 'brush'] as const;
 export const COLOR_MODES = ['full', 'spot', 'mono'] as const;
 export const SHADING_METHODS = ['none', 'halftone'] as const;
+/** Halftone screen: Ben-Day dots, or short slanted streaks (rain hatching). */
+export const SCREENS = ['dots', 'rain'] as const;
+/** Caption box colour: yellow (the classic), paper, or white. */
+export const CAPTION_FILLS = ['lamp', 'paper', 'white'] as const;
 export const EYE_KITS = ['dot', 'oval'] as const;
 export const TAIL_KINDS = ['curved', 'straight', 'wedge'] as const;
 export const BALLOON_FILLS = ['paper', 'white'] as const;
@@ -35,6 +39,8 @@ export const TEXT_CASES = ['upper', 'as-written'] as const;
 export type LineTool = (typeof LINE_TOOLS)[number];
 export type ColorMode = (typeof COLOR_MODES)[number];
 export type ShadingMethod = (typeof SHADING_METHODS)[number];
+export type Screen = (typeof SCREENS)[number];
+export type CaptionFill = (typeof CAPTION_FILLS)[number];
 export type EyeKit = (typeof EYE_KITS)[number];
 export type TailKind = (typeof TAIL_KINDS)[number];
 export type BalloonFill = (typeof BALLOON_FILLS)[number];
@@ -85,6 +91,8 @@ export interface ResolvedStyle {
     start: number;
     /** Number of dot-size steps across the ramp. */
     levels: number;
+    /** Screen shape: dots (Ben-Day), or rain (short slanted streaks that thicken with shade). */
+    screen: Screen;
   };
   print: { misregistration: [number, number] };
   figure: { limbScale: number; headScale: number };
@@ -101,6 +109,11 @@ export interface ResolvedStyle {
     /** Average glyph advance in em, used by the Letterer to measure text without a DOM. */
     advance: number;
   };
+  /**
+   * Caption boxes: fill colour, letter case, and pitch (0 = proportional; 0.5..0.8 em = every
+   * glyph in a fixed-width cell, a typewriter feel within the one lettering font).
+   */
+  caption: { fill: CaptionFill; case: TextCase; pitch: number };
   panel: { border: number; gutter: number; corner: number };
 }
 

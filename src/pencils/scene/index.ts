@@ -1,4 +1,4 @@
-export { parseSetting, SETTING_WORDS, INDOOR_PLACES } from './settings.ts';
+export { parseSetting, expandSetting, SETTING_WORDS, INDOOR_PLACES } from './settings.ts';
 export type { Setting, Place, TimeOfDay, Season, PieceName, SeatRule } from './settings.ts';
 export { frame, toPanel, toWorld, headsInside, HEADROOM, MIN_TOP } from './camera.ts';
 export type { Camera, Subject, ShotSize, ShotAngle } from './camera.ts';

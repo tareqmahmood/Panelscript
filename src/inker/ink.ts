@@ -59,13 +59,14 @@ export function ink(prims: readonly Prim[], style: ResolvedStyle, ctx: InkContex
         spacing: style.shading.spacing * (b.x1 - b.x0 > 150 ? 1.8 : 1),
         start: style.shading.start,
         levels: style.shading.levels,
+        screen: style.shading.screen,
       });
     };
 
     if (k === 'fill') {
       if (!canFill) continue;
       const col = colorOf(p.role, style);
-      const paint = halftone && p.shade ? `url(#${flatScreen(ctx, col, style.shading.fillSpacing)})` : col;
+      const paint = halftone && p.shade ? `url(#${flatScreen(ctx, col, style.shading.fillSpacing, style.shading.screen)})` : col;
       const el = `<path d="${pathD(dense, true)}" fill="${paint}"${opacityAttr(p.opacity)}/>`;
       out.push(misreg && !(halftone && p.shade) ? `<g transform="translate(${fmt(mx)} ${fmt(my)})">${el}</g>` : el);
       continue;
