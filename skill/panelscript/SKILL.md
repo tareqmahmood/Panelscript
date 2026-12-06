@@ -209,24 +209,31 @@ prop gpu height 0.62 grip 80 54:
 
 ## 5. Render, look, fix
 
-**Render.** Use the CLI (it has no dependencies; Node 20 or later):
+**Set up (once).** Panelscript isn't on npm; it lives in a clone of the repo, by default at
+`~/.panelscript`. If `~/.panelscript/bin/panelscript.js` doesn't exist, set it up:
 ```
-panelscript check strip.panel                  # diagnostics only
-panelscript render strip.panel -o strip.svg    # writes the SVG and prints diagnostics
-panelscript render strip.panel --style retro
+git clone https://github.com/tareqmahmood/Panelscript.git ~/.panelscript
+cd ~/.panelscript && npm ci && npm run build    # npm ci runs no install scripts (.npmrc)
 ```
-Panelscript isn't on npm yet; run it from a clone of the repo
-(https://github.com/tareqmahmood/Panelscript). `bin/` and `dist/` are build outputs: run
-`npm ci && npm run build` once (and again after any change to `src/` or a pull), then
-`node bin/panelscript.js ...`. Or run the source directly with `node src/cli.ts` (Node 23.6 or
-later), which needs no build.
+To update later: `cd ~/.panelscript && git pull && npm ci && npm run build`. If you are
+already inside the Panelscript repo, use it instead of `~/.panelscript`.
+
+**Render.** The CLI has no dependencies (Node 20 or later):
+```
+node ~/.panelscript/bin/panelscript.js check strip.panel                # diagnostics only
+node ~/.panelscript/bin/panelscript.js render strip.panel -o strip.svg  # SVG + diagnostics
+node ~/.panelscript/bin/panelscript.js render strip.panel --style retro
+node ~/.panelscript/scripts/render.ts strip.svg                         # -> strip.png, to look at
+```
+The PNG step needs Node 22.18 or later. Write the user's `.panel` and image files in their
+working folder, not in `~/.panelscript`.
 
 `--width <px>` (or `width` in the API) only scales the picture: the strip is always laid out at
 1200 and the SVG is scaled, so every width shows the same layout, balloons and tails.
 
 Or use the API:
 ```ts
-import { renderScript } from './dist/panelscript.js';   // in the repo, after npm run build
+import { renderScript } from '/home/you/.panelscript/dist/panelscript.js';   // absolute path; ~ doesn't work in imports
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
 ```
 
@@ -243,10 +250,9 @@ Common slips:
 - `mia whispering: "..."` is wrong. Write the verb before the colon: `mia whispers: "..."`.
 - A dialogue line at column 1 has to be indented under its panel.
 
-**Look at the picture.** The CLI writes SVG. To see it, convert it to PNG with whatever is
-available (`rsvg-convert -o strip.png strip.svg`, `resvg strip.svg strip.png`,
-`magick strip.svg strip.png`, `inkscape`, or a headless browser screenshot), then open the PNG.
-Inside the Panelscript repo, run `node scripts/render.ts strip.svg`. Render the PNG at the width
+**Look at the picture.** The CLI writes SVG. Convert it to PNG with
+`node ~/.panelscript/scripts/render.ts strip.svg` (or `rsvg-convert`, `magick`, a headless
+browser screenshot) and open the PNG. Render the PNG at the width
 you will publish (text that reads at 2400 px may not at 600 px). Always look; a clean run only
 means the script parsed. Check:
 1. **Faces:** no balloon, caption or SFX covers a face.

@@ -125,27 +125,23 @@ the script has errors.
 
 ## Using with Claude Code
 
-The repo includes a Claude Code skill in [`skill/panelscript/`](skill/panelscript/): `SKILL.md`
-(the syntax, how to write a strip that lands, how to draw props, and the render, look, fix loop)
-and `reference.md` (every built-in word, generated from the source). To install it, copy the
-folder into your skills directory:
+Paste this into a Claude Code session:
 
 ```
-cp -r skill/panelscript ~/.claude/skills/              # for you, everywhere
-cp -r skill/panelscript /path/to/project/.claude/skills/  # for one project
+Set up Panelscript, a comic-strip library: if ~/.panelscript doesn't exist, clone
+https://github.com/tareqmahmood/Panelscript.git there, then run `npm ci && npm run build` in it.
+Copy ~/.panelscript/skill/panelscript to ~/.claude/skills/panelscript. Read that SKILL.md and
+follow it to write a 3-4 panel comic strip about: <your topic>. Render it, look at the PNG,
+and fix it until the joke reads from the picture. Save the .panel and the PNG here.
 ```
 
-Then ask Claude for a comic. The skill teaches it to:
-- write 3 or 4 panels: setup, turn, then the punchline in the last panel, with 12 words or
-  fewer per balloon and 2 balloons or fewer per panel;
-- let a pose or an expression land the joke, and vary the shots (wide, medium, close-up);
-- cast diversely, share the roles fairly and avoid stereotypes;
-- draw new props as simple SVG (closed shapes, a `viewBox`, no text) with `height`, `grip` and
-  an optional side view;
-- render with the CLI, convert the SVG to PNG and look at it, then check that balloons are off
-  faces, tails point at speakers, the reading order is right, nothing is clipped, and the joke
-  reads from the picture. Then fix it (reorder lines, change the shot, shorten text, set a
-  facing) and render again.
+After that, the skill is installed for every session: just ask for a comic. It teaches Claude
+the script syntax and the built-in vocabulary ([reference.md](skill/panelscript/reference.md)),
+how to write a strip that lands (setup, turn, punchline; short balloons; a diverse cast), how to
+draw new props as SVG, and the render, look, fix loop.
+
+To install the skill by hand instead: `cp -r skill/panelscript ~/.claude/skills/` from a clone
+built with `npm ci && npm run build`, kept at `~/.panelscript`.
 
 ## Development
 
