@@ -1,6 +1,6 @@
 // Dev only: render every examples/*.panel to out/examples/<name>.svg and .png, printing
 // diagnostics and warnings. Usage: node scripts/render-examples.ts [name ...] [--style x] [--width n]
-// [--format strip|vertical|square|carousel|story|all]. A format other than strip adds a suffix
+// [--format strip|vertical|square|mobile|carousel|story|all]. A format other than strip adds a suffix
 // (`name-vertical.png`); a carousel also writes each slide (`name-carousel-1.png`, ...).
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';

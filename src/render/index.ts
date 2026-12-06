@@ -42,7 +42,7 @@ export interface RenderOptions {
   packs?: readonly Pack[];
   /**
    * Layout; overrides the script's `format:` line. `strip` (default): one row, 1200 wide.
-   * `vertical`: a column of 4:5 panels, 1080 wide. `square`: a grid in 1080 x 1080.
+   * `vertical`: a column of 4:5 panels, 1080 wide. `square`: a grid in 1080 x 1080. `mobile`: a grid in 1080 x 1350 (4:5).
    * `carousel`: one 1080 x 1350 slide per panel (see `svgs`). `story`: 1080 x 1920 with the top
    * and bottom 250 px kept clear. For the social formats `width` is the width of one image
    * (default 1080).
@@ -105,6 +105,16 @@ export function renderAst(ast: Script, opts: RenderOptions = {}): RenderResult {
   });
 }
 
+/** Mobile's panels are taller than square's: heads may come further down to make room for stacked balloons. */
+const MOBILE_MAX_HEADROOM = 0.56;
+/** ...and a wide shot's ground line comes down to keep the figures their size. */
+const MOBILE_GROUND = 0.92;
+/**
+ * Mobile's Letterer searches wider: two balloons stacked above the heads is often the only good
+ * layout in a 2 x 2 panel, and the default beam drops it before the reply is placed.
+ */
+const MOBILE_LETTER_BEAM = 20;
+
 function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderResult {
   const warnings: string[] = [];
   const book = new StyleBook(ast.styles, packs.styles);
@@ -139,6 +149,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
         : {}),
       props: pp.props,
       ...(format === 'strip' ? {} : { fill: 1 }),
+      ...(format === 'mobile' ? { maxHeadroom: MOBILE_MAX_HEADROOM, ground: MOBILE_GROUND } : {}),
     })),
     plan.cast,
     { order: plan.order, eyes: stripStyle.face.eyes, limbScale: stripStyle.figure.limbScale, props: propsOf.props },
@@ -162,7 +173,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
       const style = styles[i]!;
       const st = staged[i]!;
       for (const w of st.warnings) warnings.push(`panel ${i + 1}: ${w}`);
-      const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i));
+      const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i), format === 'mobile' ? MOBILE_LETTER_BEAM : undefined);
       for (const w of out.warnings) warnings.push(`panel ${i + 1}: ${w}`);
       for (const d of out.defs) addDef(d);
       body.push(out.svg);
@@ -311,7 +322,7 @@ interface PanelOut {
   warnings: string[];
 }
 
-function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: ResolvedStyle, index: number, seed: number): PanelOut {
+function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: ResolvedStyle, index: number, seed: number, beam?: number): PanelOut {
   const ctx = createInkContext(`p${index}_`);
   const warnings: string[] = [];
   const parts: string[] = [`<rect width="${rect.w}" height="${rect.h}" fill="${style.color.palette.paper}"/>`];
@@ -364,7 +375,7 @@ function renderPanel(panel: Panel, st: StagedPanel, rect: PanelRect, style: Reso
   const defs: string[] = [];
   if (requests.length) {
     try {
-      const lo = letter({ requests, speakers, panel: { w: rect.w, h: rect.h }, avoid, style, seed });
+      const lo = letter({ requests, speakers, panel: { w: rect.w, h: rect.h }, avoid, ...(beam ? { beam } : {}), style, seed });
       parts.push(`<g id="panel-${index + 1}-balloons">${ink(lo.prims, style, ctx)}</g>`);
       letterSvg = lo.svg;
       defs.push(...lo.defs);

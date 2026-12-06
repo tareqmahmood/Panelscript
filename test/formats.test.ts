@@ -52,6 +52,25 @@ test('formats: page sizes and aspect ratios', () => {
   assert.deepEqual(gridRows(4, 'square'), [2, 2]);
   assert.deepEqual(gridRows(3, 'square'), [1, 2]);
   assert.deepEqual(gridRows(2, 'square'), [1, 1]);
+  // mobile: exactly 4:5 (1080 x 1350), title included; portrait grids
+  for (let n = 1; n <= 7; n++) {
+    const l = lay('mobile', n);
+    assert.equal(l.pages.length, 1);
+    assert.equal(r(l), 1.25, `mobile ${n}`);
+    assert.equal(l.outWidth, 1080);
+  }
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => gridRows(n, 'mobile')), [[1], [1, 1], [1, 2], [2, 2], [2, 3], [2, 2, 2]]);
+  assert.deepEqual(gridRows(7, 'mobile'), [1, 3, 3]);
+  // the same grid as square for four panels, with taller panels (the extra height is balloon room)
+  const sq4 = lay('square', 4).rects, mo4 = lay('mobile', 4).rects;
+  for (let i = 0; i < 4; i++) {
+    assert.equal(mo4[i]!.w, sq4[i]!.w);
+    assert.ok(mo4[i]!.h > sq4[i]!.h * 1.25, `mobile panel ${i + 1} is taller`);
+  }
+  // 6 panels: two columns of three rows; every panel the same size
+  const mo6 = lay('mobile', 6).rects;
+  assert.equal(new Set(mo6.map((q) => q.x)).size, 2);
+  assert.equal(new Set(mo6.map((q) => q.y)).size, 3);
   // story: 9:16, panels between the safe bands
   for (let n = 1; n <= 6; n++) {
     const s = lay('story', n);
@@ -95,6 +114,12 @@ test('parser: format header validates with did-you-mean and round-trips through 
   assert.equal(e.col, 9);
   assert.match(e.fix ?? '', /did you mean 'vertical'/);
   assert.ok(parse('format: banana\n').diagnostics[0]!.fix!.includes("'carousel'"));
+  const mob = parse('format: mobile\npanel wide: park\n  mia: "Hi."\n');
+  assert.deepEqual(mob.diagnostics, []);
+  assert.equal(mob.ast.format?.value, 'mobile');
+  assert.match(formatScript(mob.ast), /^format: mobile$/m);
+  assert.equal(parse(formatScript(mob.ast)).ast.format?.value, 'mobile');
+  assert.match(parse('format: mobil\n').diagnostics.find((d) => d.code === 'E-UNKNOWN-FORMAT')?.fix ?? '', /did you mean 'mobile'/);
   assert.ok(parse('format: square\nformat: story\n').diagnostics.some((d) => d.code === 'E-DUPLICATE-FORMAT'));
   assert.ok(parse('format:\n').diagnostics.some((d) => d.code === 'E-MISSING-FORMAT'));
   assert.ok(parse('formt: square\n').diagnostics.some((d) => d.code === 'E-UNKNOWN-KEYWORD' && d.fix?.includes("'format'")));
@@ -116,6 +141,11 @@ test('render: the option overrides the header; svgs and format in the result', (
   assert.equal((v.svg.match(/<svg x="/g) ?? []).length, 4);
   const story = renderScript(text, { format: 'story' });
   assert.match(story.svg, /width="1080" height="1920"/);
+  const mobile = renderScript(text, { format: 'mobile' });
+  assert.equal(mobile.svgs.length, 1);
+  assert.match(mobile.svg, /viewBox="0 0 540 675" width="1080" height="1350"/);
+  assert.equal((mobile.svg.match(/<svg x="/g) ?? []).length, 4);
+  assert.deepEqual(mobile.warnings, [], 'mobile letters Absolutely Right without a collision');
 
   const c = renderScript(text, { format: 'carousel' });
   assert.equal(c.svgs.length, 5, 'title card + 4 panels');
@@ -125,7 +155,7 @@ test('render: the option overrides the header; svgs and format in the result', (
   // the contact sheet holds every slide
   assert.equal((c.svg.match(/<svg x="/g) ?? []).length, 5 + 4);
   assert.equal(renderScript(text, { format: 'carousel', titleCard: false }).svgs.length, 4);
-  for (const s of [...c.svgs, c.svg, v.svg, story.svg]) {
+  for (const s of [...c.svgs, c.svg, v.svg, story.svg, mobile.svg]) {
     assert.ok(!/clip-path=|NaN|undefined|Infinity/.test(s));
     // ids are unique within each document
     const ids = [...s.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
@@ -198,6 +228,22 @@ test('camera: fill makes wide shots in tall panels bigger, and leaves fill 0 (th
   assert.ok(social.s > strip.s * 1.2, `${social.s} vs ${strip.s}`);
 });
 
+test('camera: maxHeadroom lets heads come further down for stacked balloons; ground keeps the figures their size', () => {
+  const subs = [person('a', -60), person('b', 60)];
+  const top = (c: { s: number; ty: number }) => -176 * c.s + c.ty;
+  const box = { w: 250, h: 300 };
+  const capped = frame({ size: 'wide' }, box, subs, { fill: 1, headroom: 0.6 });
+  const tall = frame({ size: 'wide' }, box, subs, { fill: 1, headroom: 0.6, maxHeadroom: 0.56 });
+  assert.ok(top(capped) < 0.47 * 300 && top(tall) > 0.53 * 300, `${top(capped)} ${top(tall)}`);
+  const grounded = frame({ size: 'wide' }, box, subs, { fill: 1, headroom: 0.6, maxHeadroom: 0.56, ground: 0.92 });
+  assert.ok(grounded.s > tall.s * 1.1);
+  assert.ok(headsInside(grounded, subs) && grounded.ty <= 300);
+  // defaults unchanged
+  assert.deepEqual(frame({ size: 'wide' }, box, subs, { fill: 1, headroom: 0.6, ground: 0.86 }), capped);
+  const med = frame({ size: 'medium' }, box, subs, { headroom: 0.6, maxHeadroom: 0.56 });
+  assert.ok(top(med) > 0.5 * 300);
+});
+
 // ---- CLI
 
 test('cli: --format writes one file, or one per carousel slide; a bad format is a usage error', () => {
@@ -222,4 +268,8 @@ test('cli: --format writes one file, or one per carousel slide; a bad format is 
   writeFileSync(`${dir}/h.panel`, 'format: story\npanel wide: park\n  mia (standing): "Hi."\n');
   assert.equal(run('render', `${dir}/h.panel`).status, 0);
   assert.match(readFileSync(`${dir}/h.svg`, 'utf8'), /height="1920"/);
+  const m = run('render', `${dir}/s.panel`, '-o', `${dir}/m.svg`, '--format', 'mobile');
+  assert.equal(m.status, 0, m.stderr);
+  assert.match(readFileSync(`${dir}/m.svg`, 'utf8'), /^<svg [^>]*width="1080" height="1350"/);
+  assert.match(run('render', `${dir}/s.panel`, '--format', 'mobil').stderr, /did you mean 'mobile'/);
 });

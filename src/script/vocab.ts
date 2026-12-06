@@ -17,10 +17,10 @@ export const KEYWORDS = ['title', 'style', 'format', 'use', 'character', 'pose',
 export const RESERVED = new Set<string>([...KEYWORDS, 'caption', 'sfx']);
 
 /**
- * Output formats (`format: vertical`): the classic horizontal strip and four social-media layouts.
+ * Output formats (`format: vertical`): the classic horizontal strip and five social-media layouts.
  * The renderer owns the geometry (src/render/formats.ts); the parser only checks the name.
  */
-export const FORMATS = ['strip', 'vertical', 'square', 'carousel', 'story'] as const;
+export const FORMATS = ['strip', 'vertical', 'square', 'mobile', 'carousel', 'story'] as const;
 export type FormatName = (typeof FORMATS)[number];
 
 export const SHOT_SIZES: readonly ShotSize[] = ['wide', 'medium', 'close-up', 'extreme close-up'];

@@ -59,6 +59,10 @@ export interface FrameOpts {
    * so a narrow panel with two stacked balloons keeps them off the figures.
    */
   headroom?: number;
+  /** Cap on `headroom` (default MAX_HEADROOM). A tall format (mobile) lets heads come further down. */
+  maxHeadroom?: number;
+  /** Wide shots: the ground line as a fraction of the panel height (default 0.86). */
+  ground?: number;
   /**
    * 0..1, default 0. How far a wide shot favours the figures over showing the whole place. The
    * strip uses 0; the social formats use 1, because their panels are smaller or taller relative
@@ -72,12 +76,12 @@ export const MAX_HEADROOM = 0.46;
 
 export function frame(shot: { size: ShotSize; angle?: ShotAngle }, panel: { w: number; h: number }, subjects: readonly Subject[], opts: FrameOpts = {}): Camera {
   const { w, h } = panel;
-  const room = Math.min(MAX_HEADROOM, Math.max(HEADROOM, opts.headroom ?? HEADROOM));
+  const room = Math.min(opts.maxHeadroom ?? MAX_HEADROOM, Math.max(HEADROOM, opts.headroom ?? HEADROOM));
   let cam: Camera;
   if (subjects.length === 0) {
     const s = (h * 0.55) / 160;
     cam = { s, tx: w / 2, ty: h * 0.86, horizonY: 0, w, h };
-  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false, room, opts.fill ?? 0);
+  } else if (shot.size === 'wide') cam = wide(w, h, subjects, opts.indoor ?? false, room, opts.fill ?? 0, opts.ground);
   else if (shot.size === 'medium') cam = medium(w, h, subjects, room);
   else cam = closeUp(w, h, subjects, shot.size === 'extreme close-up', opts.lettered ?? true);
 
@@ -109,10 +113,10 @@ function union(subjects: readonly Subject[]) {
   return { x0, x1, y0, top };
 }
 
-function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean, room = HEADROOM, fill = 0): Camera {
+function wide(w: number, h: number, subjects: readonly Subject[], indoor: boolean, room = HEADROOM, fill = 0, ground = 0.86): Camera {
   const u = union(subjects);
   const height = Math.max(-u.top, 60);
-  const groundP = h * 0.86;
+  const groundP = h * ground;
   let s = (groundP - h * room) / height;
   // A wide shot shows the place: at least ~380 world px across outdoors (a room reads at ~280),
   // and the whole group with margin. With `fill`, the place may shrink to the group, and further

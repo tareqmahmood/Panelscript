@@ -69,6 +69,8 @@ export interface Env {
   /** Head silhouettes; `solid` when small enough in the panel to be kept clear entirely. */
   heads: { id: string; head: Head; solid: boolean; samples?: Pt[] }[];
   avoid: Box[];
+  /** Beam width override (see search). */
+  beam?: number;
   items: Item[];
   /** Three or more speakers or four or more balloons: search wider. */
   crowded?: boolean;
@@ -474,7 +476,7 @@ function zoneOfBody(b: Body, env: Env): number {
  * Small deterministic beam search: items in reading order, each tried at every candidate
  * position and wrap variant; the best few partial layouts survive to the next item.
  */
-export function search(env: Env, beam = env.crowded ? 12 : 8, perState = env.crowded ? 10 : 8): Placement[] {
+export function search(env: Env, beam = env.beam ?? (env.crowded ? 12 : 8), perState = env.beam ? Math.round(env.beam * 0.67) : env.crowded ? 10 : 8): Placement[] {
   const step = Math.max(6, Math.min(14, Math.min(env.W, env.H) / 26));
   let states: State[] = [{ placed: [], score: 0 }];
   for (const it of env.items) {

@@ -351,6 +351,7 @@ export function letter(input: LetterInput): LetterOutput {
       return { id: s.id, head, solid: Math.PI * head.rx * head.ry < 0.08 * W * H };
     }),
     avoid: [...(input.avoid ?? [])],
+    ...(input.beam ? { beam: input.beam } : {}),
     items,
     crowded: speakerCount >= 3 || items.filter((i) => i.kind !== 'sfx').length >= 4,
   };

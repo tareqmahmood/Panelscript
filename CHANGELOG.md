@@ -24,13 +24,14 @@ SVG comic strip.
 - **Packs** (`use:`): `office`, `pets` and `noir` built in, and your own packs as plain data
   (`renderScript(text, { packs })`).
 - **Formats** (`format:` or `renderScript(text, { format })`): `strip` (default), `vertical`
-  (4:5 panels in a column), `square` (a grid in 1080 x 1080), `carousel` (1080 x 1350 slides
-  after a title card, returned in `svgs`) and `story` (1080 x 1920 with UI-safe margins). The
-  camera and balloons adapt to the panel shape.
+  (4:5 panels in a column), `square` (a grid in 1080 x 1080), `mobile` (the whole comic in one
+  1080 x 1350 image, 4:5, the tallest a phone feed shows), `carousel` (1080 x 1350 slides after
+  a title card, returned in `svgs`) and `story` (1080 x 1920 with UI-safe margins). The camera
+  and balloons adapt to the panel shape.
 - **CLI**: `panelscript render` and `panelscript check`, with `file:line:col` diagnostics. `--format` writes a carousel as `name-1.svg`, `name-2.svg`, ...
 - **Claude Code skill** (`skill/panelscript`): the syntax, the craft of a strip, prop drawing and
   the render, look, fix loop, plus a vocabulary reference generated from the source.
-- **Playground**: edit a script in the browser (format picker, carousel slides, save and open
-  `.panel` files) and share it by link (GitHub Pages; not part of
+- **Playground**: edit a script in the browser (format picker, `mobile` by default on a phone,
+  carousel slides, save and open `.panel` files) and share it by link (GitHub Pages; not part of
   the npm package).
 - Type declarations included. Deterministic: the same script always renders the same SVG.

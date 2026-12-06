@@ -34,6 +34,8 @@ export interface LetterInput {
   panel: { w: number; h: number };
   /** Regions balloons must not cover besides faces (e.g. key props). */
   avoid?: readonly Box[];
+  /** Beam width of the placement search (default 8, or 12 when crowded); a tall format searches wider. */
+  beam?: number;
   style: ResolvedStyle;
   seed: number;
 }

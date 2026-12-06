@@ -69,6 +69,10 @@ export interface PanelPlan {
   lettered?: boolean;
   /** Fraction of the panel height the lettering needs above the heads (wide and medium shots). */
   headroom?: number;
+  /** Cap on `headroom`; see FrameOpts.maxHeadroom. */
+  maxHeadroom?: number;
+  /** Wide shots' ground line; see FrameOpts.ground. */
+  ground?: number;
   /** Props standing on surfaces or the floor. */
   props?: PropPlacement[];
   /** Camera `fill` (0..1): social formats crop wide shots closer; see FrameOpts.fill. */
@@ -551,7 +555,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         ...(close ? showTo(c, b) : {}),
       };
     });
-    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}), ...(plan.fill ? { fill: plan.fill } : {}) });
+    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true, ...(plan.headroom !== undefined ? { headroom: plan.headroom } : {}), ...(plan.maxHeadroom !== undefined ? { maxHeadroom: plan.maxHeadroom } : {}), ...(plan.ground !== undefined ? { ground: plan.ground } : {}), ...(plan.fill ? { fill: plan.fill } : {}) });
 
     // ---- backdrop
     const sitters: Sitter[] = visible.filter((c) => seated(c, cast[c.id])).map((c) => ({

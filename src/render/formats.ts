@@ -7,6 +7,9 @@
  * - vertical: one column of 4:5 panels, title on top; 1080 wide, as tall as it needs.
  * - square:   a grid inside 1080 x 1080, title included (1: one panel, 2: stacked, 3: one over
  *             two, 4: 2 x 2, 5: two over three, 6+: rows of three).
+ * - mobile:   the portrait sibling of square: a grid inside 1080 x 1350 (4:5, the tallest a phone
+ *             feed shows), title included (1: one panel, 2: stacked, 3: one over two, 4: 2 x 2,
+ *             5: two over three, 6: 2 x 3, 7+: rows of three); the extra height is balloon room.
  * - carousel: one 1080 x 1350 (4:5) slide per panel, after an optional title card.
  * - story:    1080 x 1920 (9:16); the top and bottom 250 px are left empty for the platform's UI;
  *             the panels fill the frame between (1 to 3: stacked, 4+: rows of two, an odd count
@@ -67,6 +70,7 @@ export const FORMAT_SPECS: Record<Format, FormatSpec> = {
   strip: { base: 1200, out: 1200 },
   vertical: { base: 432, out: 1080 },
   square: { base: 540, out: 1080, height: 540 },
+  mobile: { base: 540, out: 1080, height: 675 },
   carousel: { base: 432, out: 1080, height: 540 },
   story: { base: 432, out: 1080, height: 768 },
 };
@@ -96,10 +100,11 @@ const marginOf = (w: number): number => Math.round(Math.max(12, Math.min(28, w *
 const titleSizeOf = (w: number): number => Math.round(Math.max(18, Math.min(30, w * 0.021)));
 
 /** Rows of panels per count: how many panels sit side by side in each row. */
-export function gridRows(n: number, format: 'square' | 'story'): number[] {
+export function gridRows(n: number, format: 'square' | 'mobile' | 'story'): number[] {
   if (n <= 0) return [];
-  if (format === 'square') {
-    const fixed: Record<number, number[]> = { 1: [1], 2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [2, 3], 6: [3, 3] };
+  if (format === 'square' || format === 'mobile') {
+    const fixed: Record<number, number[]> =
+      format === 'square' ? { 1: [1], 2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [2, 3], 6: [3, 3] } : { 1: [1], 2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [2, 3], 6: [2, 2, 2] };
     if (fixed[n]) return fixed[n]!;
     const rows = Array<number>(Math.ceil(n / 3)).fill(3);
     rows[0] = n - 3 * (rows.length - 1);
@@ -171,7 +176,7 @@ export function layoutFormat(format: Format, shots: readonly ShotSize[], opts: F
     const height = (n ? y - opts.gutter : y) + m;
     const t = headTitle(opts.title, m, m, ts);
     keep({ width: W, height, ...(t ? { title: t } : {}), panels });
-  } else if (format === 'square' || format === 'story') {
+  } else if (format === 'square' || format === 'mobile' || format === 'story') {
     const H = spec.height!;
     const safe = format === 'story' ? Math.round((STORY_SAFE_PX * W) / spec.out) : 0;
     const top = safe + m;

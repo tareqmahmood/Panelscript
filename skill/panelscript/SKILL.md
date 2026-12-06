@@ -51,12 +51,14 @@ comic will be posted:
 | `strip` | one row of panels, 1200 wide | blogs, READMEs, desktop |
 | `vertical` | one column of 4:5 panels, 1080 wide, title on top | scroll feeds, LinkedIn, webtoon-style reading |
 | `square` | a grid in 1080 x 1080 (2 x 2 for four panels) | X and Instagram feed posts |
+| `mobile` | the whole comic in one 1080 x 1350 (4:5) image, title on top (2 x 2 for four panels) | **the default choice for a single social post**: 4:5 is the tallest a phone feed shows (Instagram, X, LinkedIn) |
 | `carousel` | one 1080 x 1350 slide per panel, after a title card | Instagram and LinkedIn carousels |
 | `story` | 1080 x 1920, the top and bottom 250 px left empty for the app's UI | Instagram/TikTok stories |
 
-The camera and balloons adapt to each format's panel shape. Square and story (four or more
-panels) have small panels: keep those balloons to about 8 words, and prefer `medium` over `wide`
-for two speakers.
+When the user wants one image for a social post and names no platform, use `mobile`. The camera
+and balloons adapt to each format's panel shape; mobile's taller panels leave room to stack two
+balloons above the heads. Square, mobile and story (four or more panels) have small panels:
+keep those balloons to about 8 words, and prefer `medium` over `wide` for two speakers.
 
 **Characters.** `character <id>: <comma-separated words>`. Ids are lowercase words with `-`.
 - People: height, body shape, skin, hair (+ colour), face, head covering, clothes and

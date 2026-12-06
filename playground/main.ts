@@ -241,12 +241,16 @@ function selectLine(line: number): void {
 }
 
 // ---------- share ----------
+/** The format was picked for this phone, not by the user: keep it out of the share link. */
+let phoneDefault = false;
+
 async function updateHash(text: string): Promise<void> {
   const seq = ++hashSeq;
   const enc = await encodeScript(text);
   if (seq !== hashSeq) return;
   const params =
-    (styleSel.value ? `&style=${encodeURIComponent(styleSel.value)}` : '') + (formatSel.value ? `&format=${encodeURIComponent(formatSel.value)}` : '');
+    (styleSel.value ? `&style=${encodeURIComponent(styleSel.value)}` : '') +
+    (formatSel.value && !phoneDefault ? `&format=${encodeURIComponent(formatSel.value)}` : '');
   history.replaceState(null, '', `#${enc}${params}`);
 }
 
@@ -258,6 +262,7 @@ async function loadFromHash(): Promise<boolean> {
   styleSel.value = style && Object.hasOwn(builtinStyles, decodeURIComponent(style)) ? decodeURIComponent(style) : '';
   const format = decodeURIComponent(rest.find((p) => p.startsWith('format='))?.slice(7) ?? '');
   formatSel.value = isFormat(format) ? format : '';
+  phoneDefault = false;
   editor.value = text;
   return true;
 }
@@ -352,7 +357,10 @@ btnLink.addEventListener('click', async () => {
 // Typing only compares strings (to show "edited"); rendering waits for Render or Ctrl/Cmd+Enter.
 editor.addEventListener('input', refreshEdited);
 styleSel.addEventListener('change', () => void render());
-formatSel.addEventListener('change', () => void render());
+formatSel.addEventListener('change', () => {
+  phoneDefault = false;
+  void render();
+});
 btnRender.addEventListener('click', () => void render());
 
 // Tab indents (indentation matters in .panel scripts). Press Esc first to Tab out of the editor.
@@ -407,10 +415,20 @@ window.addEventListener('hashchange', async () => {
 });
 
 // ---------- start ----------
+/** A phone: a narrow screen, or a touch screen up to a large phone in landscape. */
+const isPhone = (): boolean => window.matchMedia('(max-width: 600px), (pointer: coarse) and (max-width: 860px)').matches;
+
 void (async () => {
   if (!(await loadFromHash())) {
     const start = EXAMPLES.find((e) => e.name === START) ?? EXAMPLES[0];
     editor.value = start?.text ?? '';
+  }
+  // On a phone the first render is the whole comic in one 4:5 image, and the picker says so.
+  // Only when nothing chose a format: not the link's &format=, not the script's own format: line.
+  // Nothing is stored; changing the picker always wins.
+  if (!formatSel.value && isPhone() && !/^\s*format\s*:/m.test(editor.value)) {
+    formatSel.value = 'mobile';
+    phoneDefault = true;
   }
   void render();
 })();

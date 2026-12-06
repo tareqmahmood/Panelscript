@@ -44,6 +44,7 @@ const FORMAT_SNAPSHOTS: [string, Format][] = [
   ['absolutely-right', 'vertical'],
   ['whos-working', 'vertical'],
   ['naming-things', 'carousel'],
+  ['absolutely-right', 'mobile'],
 ];
 for (const [name, format] of FORMAT_SNAPSHOTS) {
   test(`snapshot: ${name} (${format})`, () => {

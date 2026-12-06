@@ -85,6 +85,7 @@ One script, laid out for where it's posted: `format: vertical` in the script, or
 - `strip` – one row, 1200 wide (the default)
 - `vertical` – one column of 4:5 panels, 1080 wide: feeds, LinkedIn, webtoon-style scrolling
 - `square` – a grid in 1080 × 1080: X and Instagram posts
+- `mobile` – the whole comic in one 1080 × 1350 (4:5) image, the tallest a phone feed shows: the best single-image social post
 - `carousel` – one 1080 × 1350 slide per panel, after a title card (`renderScript` returns `svgs`)
 - `story` – 1080 × 1920, with the top and bottom 250 px kept clear for the app's UI
 
