@@ -1,0 +1,26 @@
+title: Deadline
+style: ink-night
+
+style ink-night extends hybrid:
+  line: weight 2.1, wobble 1.1
+  color: mode spot
+  shading: method halftone, spacing 4
+
+pose facepalm: gesture
+  forelimb.primary: reach face
+  head: tilt 15
+
+emotion sheepish:
+  mix: embarrassed 0.6, amused 0.4
+  blush: 0.8
+
+character mia: short, round glasses, messy bun, palette teal
+character rex: tall, scruffy beard, hoodie, palette mustard
+
+panel wide: office, night
+  mia (sitting, slumped, back, tired 0.9): "Ten minutes."
+  rex (standing, facing left, worried): "You said that an hour ago."
+
+panel medium: office, night
+  mia (sitting, facepalm, facing right, sheepish)
+  rex (standing, arms crossed, profile left, smug): "Mm-hm."

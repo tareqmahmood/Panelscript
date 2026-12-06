@@ -1,0 +1,26 @@
+title: Firmware Update
+use: pets
+
+character pip: cat, small, ginger tabby
+  ears: pointed
+  tail: long, curl 0.6
+
+character bolt: robot, tall, palette metal teal
+  head: box, size 1.1
+  eyes: visor
+  part antenna: attach head.top, kind antenna.ball, color accent
+
+pose loaf for quadruped: base
+  root: height 0.3
+  support: tuck 1
+
+panel wide: kitchen, morning
+  bolt (standing, waving, facing left, joyful): "GOOD MORNING, PIP."
+  pip (loaf, profile right, unimpressed)
+
+panel medium: kitchen
+  bolt (crouched, pointing at pip, curious): "Installing: CAT.LANGUAGE"
+  pip (sitting, back, annoyed 0.5): "Mrrp."
+
+panel close-up: bolt (horrified, wide 1, steam 0.6)
+  caption: "Update failed: cat declined."

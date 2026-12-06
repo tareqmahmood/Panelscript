@@ -1,0 +1,16 @@
+title: Sunday Scaries
+
+character mia: short, round glasses, messy bun, palette teal
+character rex: tall, scruffy beard, hoodie, palette mustard
+
+panel wide: park bench, dusk
+  mia (sitting, slumped, tired 0.8): "Another Monday."
+  rex (sitting, pointing at mia, smug): "It's Sunday."
+
+panel close-up: mia (horrified 0.6, amused 0.4)
+
+panel medium: park bench, dusk
+  mia (standing, arms raised, joyful): "I GET A WHOLE EXTRA DAY?!"
+  caption: "Reader, she did not."
+
+prop time-machine: <svg>...</svg>

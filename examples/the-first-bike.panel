@@ -1,0 +1,26 @@
+title: The First Bike
+style: clean
+
+style memory extends loose:
+  color: mode mono, paper #f3ead8, ink #4a3b2a
+  line: wobble 1.6
+  shading: method hatch, spacing 5
+  balloon: roundness 2
+
+emotion sheepish:
+  mix: embarrassed 0.6, amused 0.4
+  blush: 0.8
+
+character rex: tall, scruffy beard, hoodie, palette mustard
+character kid-rex: kid, shaggy hair, palette mustard
+character dad: tall, moustache, flat cap, palette navy
+
+panel medium: garage
+  rex (standing, facing right, wistful): "I remember my first bike..."
+
+panel wide (style memory): suburban street, summer
+  kid-rex (running, profile right, joyful 0.8, scared 0.2)
+  dad (running, pointing at kid-rex, facing right): "PEDAL!"
+  caption: "...mostly the crash."
+
+panel close-up: rex (looking front, amused 0.6, sheepish 0.4)

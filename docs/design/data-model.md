@@ -465,6 +465,10 @@ style memory extends loose:
   shading: method hatch, spacing 5
   balloon: roundness 2
 
+emotion sheepish:
+  mix: embarrassed 0.6, amused 0.4
+  blush: 0.8
+
 character rex: tall, scruffy beard, hoodie, palette mustard
 character kid-rex: kid, shaggy hair, palette mustard
 character dad: tall, moustache, flat cap, palette navy

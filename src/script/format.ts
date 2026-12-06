@@ -1,0 +1,66 @@
+/**
+ * Canonical pretty printer. Sections come out in a fixed order (header, styles, poses, emotions,
+ * characters, props, panels), two-space indentation, straight quotes, one blank line between
+ * blocks. parse(format(ast)) reproduces ast, apart from locations. Comments are not kept.
+ */
+import type { Beat, CharacterBeat, Field, Panel, Script, Words } from './ast.ts';
+import { itemText } from './resolve.ts';
+
+const VERB = { speech: '', thought: ' thinks', whisper: ' whispers', shout: ' shouts' } as const;
+
+export function format(ast: Script): string {
+  const blocks: string[] = [];
+  const head: string[] = [];
+  if (ast.title) head.push(`title: ${ast.title.value}`);
+  if (ast.style) head.push(`style: ${ast.style.value}`);
+  if (ast.use.length) head.push(`use: ${ast.use.map((u) => u.value).join(', ')}`);
+  if (head.length) blocks.push(head.join('\n'));
+
+  for (const s of ast.styles) blocks.push(block(`style ${s.id.value}${s.extends ? ` extends ${s.extends.value}` : ''}:`, s.fields));
+  for (const p of ast.poses)
+    blocks.push(block(`pose ${p.id.value}${p.rig ? ` for ${p.rig.value}` : ''}:${p.layer ? ' ' + p.layer.value : ''}`, p.fields));
+  for (const e of ast.emotions) blocks.push(block(`emotion ${e.id.value}:${tail(e.inline)}`, e.fields));
+  // one-line characters sit together; block-form ones get their own paragraph
+  let run: string[] = [];
+  for (const c of ast.characters) {
+    const line = `character ${c.id.value}:${tail(c.traits)}`;
+    if (c.fields.length === 0) run.push(line);
+    else {
+      if (run.length) blocks.push(run.join('\n'));
+      run = [];
+      blocks.push(block(line, c.fields));
+    }
+  }
+  if (run.length) blocks.push(run.join('\n'));
+  for (const p of ast.props) blocks.push(`prop ${p.id.value}: ${p.svg.value}`);
+  for (const p of ast.panels) blocks.push(panel(p));
+  return blocks.length ? blocks.join('\n\n') + '\n' : '';
+}
+
+function items(ws: Words[]): string {
+  return ws.map((w) => w.words.join(' ')).join(', ');
+}
+function tail(ws: Words[]): string {
+  return ws.length ? ' ' + items(ws) : '';
+}
+function block(header: string, fields: Field[]): string {
+  return [header, ...fields.map((f) => `  ${f.key}${f.name ? ' ' + f.name : ''}: ${items(f.items)}`)].join('\n');
+}
+
+function panel(p: Panel): string {
+  const shot = p.shot.size + (p.shot.angle ? `, ${p.shot.angle}` : '');
+  const style = p.style ? ` (style ${p.style.value})` : '';
+  const after = p.subject ? ' ' + beat(p.subject) : p.setting ? ' ' + p.setting.value : '';
+  return [`panel ${shot}${style}:${after}`, ...p.beats.map((b) => '  ' + beat(b))].join('\n');
+}
+
+function beat(b: Beat): string {
+  if (b.kind !== 'character') return `${b.kind}: "${b.text.value}"`;
+  return characterBeat(b);
+}
+
+function characterBeat(b: CharacterBeat): string {
+  const parens = b.items.length ? ` (${b.items.map(itemText).join(', ')})` : '';
+  const line = b.text ? `${VERB[b.balloon ?? 'speech']}: "${b.text.value}"` : '';
+  return `${b.who.value}${parens}${line}`;
+}

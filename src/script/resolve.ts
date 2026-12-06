@@ -1,0 +1,435 @@
+/**
+ * Pass 2: with every definition known, check names and references, and classify each
+ * parenthetical item as pose, view, emotion, look target or raw channel.
+ */
+import type { CharacterBeat, EmotionBlock, Field, Item, Loc, PoseBlock, PoseLayer, Script, Source, Token, Words } from './ast.ts';
+import { Diags, didYouMean, suggest } from './diag.ts';
+import { NUMBER } from './lines.ts';
+import {
+  BALLOON_WORDS, BUILTIN_EMOTIONS, BUILTIN_POSES, BUILTIN_STYLES, builtinPoseInfo, CHARACTER_KEYS, EMOTION_KEYS,
+  expandLimbs, FACE_CHANNELS, LOOK_DIRECTIONS, PLANNED_EMOTIONS, PLANNED_POSES, POSE_CHANNELS, POSE_LAYERS,
+  RESERVED, RIGS, STYLE_GROUPS, VIEW_ALIASES, VIEWS,
+} from './vocab.ts';
+
+interface PoseInfo {
+  source: Source;
+  layer?: PoseLayer;
+  limbs: string[];
+}
+
+export interface Ctx {
+  d: Diags;
+  poses: Map<string, PoseInfo>;
+  emotions: Map<string, Source>;
+  chars: Set<string>;
+  packs: string[];
+}
+
+export function resolve(ast: Script, d: Diags): void {
+  const ctx: Ctx = { d, poses: new Map(), emotions: new Map(), chars: new Set(), packs: ast.use.map((u) => u.value) };
+  for (const n of BUILTIN_POSES) {
+    const info = builtinPoseInfo(n);
+    ctx.poses.set(n, { source: 'builtin', layer: info?.layer, limbs: info?.limbs ?? [] });
+  }
+  for (const [n, layer] of Object.entries(PLANNED_POSES)) ctx.poses.set(n, { source: 'planned', layer, limbs: [] });
+  for (const n of BUILTIN_EMOTIONS) ctx.emotions.set(n, 'builtin');
+  for (const n of PLANNED_EMOTIONS) ctx.emotions.set(n, 'planned');
+
+  definitions(ast, ctx);
+  styles(ast, ctx);
+  for (const p of ast.poses) poseBlock(p, ctx);
+  for (const e of ast.emotions) emotionBlock(e, ctx);
+  for (const c of ast.characters) {
+    if (c.traits.length === 0 && c.fields.length === 0)
+      d.warn('W-EMPTY-CHARACTER', c.id.loc, `character '${c.id.value}' has no traits`, `e.g. 'character ${c.id.value}: short, messy bun, palette teal'`);
+    for (const f of c.fields)
+      if (!CHARACTER_KEYS.includes(f.key))
+        d.warn('W-UNKNOWN-CHARACTER-KEY', keyLoc(f), `'${f.key}' is not a known character key`, didYouMean(f.key, CHARACTER_KEYS));
+  }
+  for (const p of ast.panels) {
+    if (p.style) styleRef(p.style, ast, ctx);
+    if (p.subject) beat(p.subject, ctx);
+    for (const b of p.beats) if (b.kind === 'character') beat(b, ctx);
+      else if (!b.text.value.trim()) d.warn('W-EMPTY-TEXT', b.text.loc, `empty ${b.kind}`, `write the ${b.kind} text, or remove the line`);
+  }
+  if (ast.style) styleRef(ast.style, ast, ctx);
+  if (ast.panels.length === 0 && (ast.characters.length > 0 || ast.title))
+    d.warn('W-NO-PANELS', ast.title?.loc ?? ast.characters[0]!.loc, 'the script has no panels, so nothing will be drawn',
+      "add one: 'panel wide: park bench, dusk' with indented dialogue lines");
+}
+
+function keyLoc(f: Field): Loc {
+  return { line: f.loc.line, col: f.loc.col, endLine: f.loc.line, endCol: f.loc.col + f.key.length };
+}
+
+/** Duplicate and colliding names across definitions. */
+function definitions(ast: Script, ctx: Ctx): void {
+  const { d } = ctx;
+  const dup = (kind: string, list: { id: Token }[], builtin: readonly string[] = []) => {
+    const seen = new Set<string>();
+    for (const { id } of list) {
+      if (builtin.includes(id.value))
+        d.error(`E-DUPLICATE-${kind.toUpperCase()}`, id.loc, `'${id.value}' is already a built-in ${kind}`, `pick another name, e.g. '${id.value}-2'`);
+      else if (seen.has(id.value))
+        d.error(`E-DUPLICATE-${kind.toUpperCase()}`, id.loc, `${kind} '${id.value}' is defined twice`, `rename it or remove one of the definitions`);
+      seen.add(id.value);
+    }
+  };
+  dup('character', ast.characters);
+  dup('pose', ast.poses, BUILTIN_POSES);
+  dup('emotion', ast.emotions, BUILTIN_EMOTIONS);
+  dup('style', ast.styles, BUILTIN_STYLES);
+  dup('prop', ast.props);
+  for (const c of ast.characters) {
+    if (RESERVED.has(c.id.value.toLowerCase()))
+      d.error('E-RESERVED-ID', c.id.loc, `'${c.id.value}' is a keyword and can't name a character`, `use another name, e.g. '${c.id.value}-1'`);
+    ctx.chars.add(c.id.value);
+  }
+  const isView = (n: string) => VIEWS.includes(n) || n in VIEW_ALIASES;
+  for (const p of ast.poses) {
+    const n = p.id.value;
+    if (BUILTIN_POSES.includes(n)) continue;
+    if (ctx.emotions.has(n) || ast.emotions.some((e) => e.id.value === n) || isView(n))
+      d.error('E-AMBIGUOUS-NAME', p.id.loc, `pose '${n}' has the same name as ${isView(n) ? 'a view' : 'an emotion'}, so '(${n})' would be ambiguous`,
+        `rename the pose, e.g. 'pose ${n}-pose: ...'`);
+    const layer = POSE_LAYERS.find((l) => l === p.layer?.value);
+    ctx.poses.set(n, { source: 'script', layer, limbs: expandLimbs(p.fields.map((f) => f.key)) });
+  }
+  for (const e of ast.emotions) {
+    const n = e.id.value;
+    if (BUILTIN_EMOTIONS.includes(n)) continue;
+    if ((ctx.poses.has(n) && ctx.poses.get(n)!.source !== 'script') || isView(n))
+      d.error('E-AMBIGUOUS-NAME', e.id.loc, `emotion '${n}' has the same name as ${isView(n) ? 'a view' : 'a pose'}, so '(${n})' would be ambiguous`,
+        `rename the emotion, e.g. 'emotion ${n}-face:'`);
+    ctx.emotions.set(n, 'script');
+  }
+}
+
+function styles(ast: Script, ctx: Ctx): void {
+  const { d } = ctx;
+  const parent = new Map<string, Token | undefined>(ast.styles.map((s) => [s.id.value, s.extends]));
+  for (const s of ast.styles) {
+    if (s.extends) styleRef(s.extends, ast, ctx);
+    // cycle: follow extends within the script
+    const chain = [s.id.value];
+    for (let p = s.extends; p && parent.has(p.value); p = parent.get(p.value)) {
+      chain.push(p.value);
+      if (p.value === s.id.value) {
+        d.error('E-STYLE-CYCLE', s.extends!.loc, `styles extend each other in a loop: ${chain.join(' -> ')}`, `make one of them extend a built-in style, e.g. 'extends hybrid'`);
+        break;
+      }
+      if (chain.length > 16) break;
+    }
+    for (const f of s.fields) {
+      const keys = STYLE_GROUPS[f.key];
+      if (!keys) {
+        d.error('E-UNKNOWN-STYLE-GROUP', keyLoc(f), `'${f.key}' is not a style group`, didYouMean(f.key, Object.keys(STYLE_GROUPS)));
+        continue;
+      }
+      if (f.key === 'description') continue;
+      for (const it of f.items) {
+        const k = it.words[0]!;
+        if (!keys.includes(k)) d.error('E-UNKNOWN-STYLE-KEY', wordLoc(it, 0), `'${k}' is not a key of '${f.key}'`, didYouMean(k, keys, 16));
+        else if (it.words.length < 2) d.error('E-MISSING-VALUE', it.loc, `'${f.key}: ${k}' has no value`, `write '${k} <value>', e.g. '${f.key}: ${k} 1'`);
+      }
+    }
+  }
+}
+
+function styleRef(t: Token, ast: Script, ctx: Ctx): void {
+  if (BUILTIN_STYLES.includes(t.value) || ast.styles.some((s) => s.id.value === t.value)) return;
+  const all = [...BUILTIN_STYLES, ...ast.styles.map((s) => s.id.value)];
+  if (ctx.packs.length)
+    ctx.d.warn('W-PACK-STYLE', t.loc, `style '${t.value}' is not built in or defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
+      suggest(t.value, all) ? `did you mean '${suggest(t.value, all)}'?` : `define it: 'style ${t.value} extends hybrid:'`);
+  else
+    ctx.d.error('E-UNKNOWN-STYLE', t.loc, `unknown style '${t.value}'`,
+      suggest(t.value, all) ? `did you mean '${suggest(t.value, all)}'?` : `use one of: ${all.join(', ')}, or define 'style ${t.value} extends hybrid:'`);
+}
+
+function packList(ctx: Ctx): string {
+  return ctx.packs.map((p) => `'${p}'`).join(' or ');
+}
+
+/** Loc of word i of an item (approximate if the source had runs of spaces). */
+function wordLoc(w: Words, i: number): Loc {
+  const before = w.words.slice(0, i).join(' ').length + (i > 0 ? 1 : 0);
+  const col = w.loc.col + before;
+  return { line: w.loc.line, col, endLine: w.loc.line, endCol: col + w.words[i]!.length };
+}
+
+function poseBlock(b: PoseBlock, ctx: Ctx): void {
+  const { d } = ctx;
+  const { fields, layer, rig } = b;
+  if (!layer) d.error('E-MISSING-LAYER', { ...b.loc, col: b.loc.endCol - 1 }, 'a pose needs a layer after its colon', "write 'pose <id>: gesture' (layers: base, modifier, gesture)");
+  else if (!POSE_LAYERS.includes(layer.value as PoseLayer))
+    d.error('E-UNKNOWN-LAYER', layer.loc, `'${layer.value}' is not a pose layer (base, modifier, gesture)`, didYouMean(layer.value, POSE_LAYERS));
+  if (rig && !RIGS.includes(rig.value)) {
+    if (ctx.packs.length) d.warn('W-PACK-RIG', rig.loc, `rig '${rig.value}' is not built in; assuming pack ${packList(ctx)} provides it`, didYouMean(rig.value, RIGS));
+    else d.warn('W-UNKNOWN-RIG', rig.loc, `'${rig.value}' is not a known rig or rig class`, didYouMean(rig.value, RIGS));
+  }
+  for (const f of fields)
+    if (!POSE_CHANNELS.includes(f.key))
+      d.warn('W-UNKNOWN-CHANNEL', keyLoc(f), `'${f.key}' is not a known pose channel`, didYouMean(f.key, POSE_CHANNELS, 14));
+}
+
+function emotionBlock(b: EmotionBlock, ctx: Ctx): void {
+  const { d } = ctx;
+  const { inline, fields } = b;
+  const id = b.id.value;
+  const mixItem = (w: Words) => {
+    const name = w.words[0]!;
+    const num = w.words[1];
+    if (name === id) d.error('E-EMOTION-CYCLE', w.loc, `emotion '${id}' mixes itself`, 'mix other emotions, e.g. \'mix: embarrassed 0.6, amused 0.4\'');
+    else emotionName(name, wordLoc(w, 0), ctx);
+    if (w.words.length > 2 || (num !== undefined && !NUMBER.test(num)))
+      d.error('E-BAD-NUMBER', w.loc, `a mix item is '<emotion> <weight>'`, `write '${name} 0.5'`);
+    else if (num !== undefined && !inRange(Number(num)))
+      d.error('E-WEIGHT-RANGE', w.loc, `weight ${num} is outside 0..1`, `write '${name} ${clamp01(Number(num))}'`);
+  };
+  inline.forEach(mixItem);
+  if (inline.length === 0 && fields.length === 0)
+    d.warn('W-EMPTY-EMOTION', b.id.loc, `emotion '${id}' sets nothing`, "add '  mix: embarrassed 0.6, amused 0.4'");
+  for (const f of fields) {
+    if (!EMOTION_KEYS.includes(f.key)) {
+      d.error('E-UNKNOWN-EMOTION-KEY', keyLoc(f), `'${f.key}' is not an emotion setting`, didYouMean(f.key, EMOTION_KEYS, 16));
+      continue;
+    }
+    if (f.key === 'mix') f.items.forEach(mixItem);
+    else if (f.items.length !== 1 || f.items[0]!.words.length !== 1 || !NUMBER.test(f.items[0]!.words[0]!))
+      d.error('E-BAD-NUMBER', f.items[0]?.loc ?? f.loc, `'${f.key}:' takes one number`, `write '${f.key}: 0.5'`);
+  }
+}
+
+/** Checks an emotion name used in a mix; returns false when unknown. */
+function emotionName(name: string, loc: Loc, ctx: Ctx): void {
+  const src = ctx.emotions.get(name);
+  if (src === 'planned') notDrawn('emotion', name, loc, ctx);
+  if (src) return;
+  unknownWord(name, loc, ctx, 'emotion');
+}
+
+function notDrawn(kind: string, name: string, loc: Loc, ctx: Ctx): void {
+  ctx.d.warn('W-NOT-YET-DRAWN', loc, `${kind} '${name}' is planned but not drawn yet; it renders as ${kind === 'pose' ? 'standing' : 'neutral'} for now`,
+    `define it in the script ('${kind} ${name}:${kind === 'pose' ? ' base' : ''}') or use a built-in ${kind}`);
+}
+
+const inRange = (n: number) => n >= 0 && n <= 1;
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+function vocabulary(ctx: Ctx): { name: string; kind: 'pose' | 'emotion' | 'view' }[] {
+  return [
+    ...[...ctx.poses.keys()].map((name) => ({ name, kind: 'pose' as const })),
+    ...[...ctx.emotions.keys()].map((name) => ({ name, kind: 'emotion' as const })),
+    ...VIEWS.map((name) => ({ name, kind: 'view' as const })),
+  ];
+}
+
+/** Reports an unknown word with the nearest match. `only` limits suggestions to one vocabulary. */
+function unknownWord(name: string, loc: Loc, ctx: Ctx, only?: 'pose' | 'emotion'): void {
+  const vocab = vocabulary(ctx).filter((v) => !only || v.kind === only);
+  const guess = suggest(name, vocab.map((v) => v.name));
+  const kind = guess ? vocab.find((v) => v.name === guess)!.kind : only;
+  const fix = guess
+    ? `did you mean '${guess}'?`
+    : /^[a-z_][\w-]*$/.test(name)
+      ? `define it first ('emotion ${name}:' or 'pose ${name}: gesture' with indented lines), or use a built-in: ${[...BUILTIN_POSES, ...BUILTIN_EMOTIONS].join(', ')}`
+      : `items are a pose, view or emotion with an optional weight 0..1, e.g. 'tired 0.8'; built-ins: ${[...BUILTIN_POSES, ...BUILTIN_EMOTIONS].join(', ')}`;
+  if (ctx.packs.length) {
+    ctx.d.warn('W-PACK-WORD', loc, `'${name}' is not a built-in or script-defined ${only ?? 'pose, view or emotion'}; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`, fix);
+    return;
+  }
+  const code = kind === 'pose' ? 'E-UNKNOWN-POSE' : kind === 'emotion' ? 'E-UNKNOWN-EMOTION' : kind === 'view' ? 'E-UNKNOWN-VIEW' : 'E-UNKNOWN-WORD';
+  ctx.d.error(code, loc, `unknown ${kind ?? 'word'} '${name}'`, fix);
+}
+
+function charRef(t: Token, ctx: Ctx, role: string): void {
+  if (ctx.chars.has(t.value)) return;
+  const guess = suggest(t.value, ctx.chars);
+  if (ctx.packs.length)
+    ctx.d.warn('W-PACK-CHARACTER', t.loc, `${role} '${t.value}' is not defined here; assuming pack ${packList(ctx)} provides it (packs aren't loaded yet)`,
+      guess ? `did you mean '${guess}'?` : `or define it: 'character ${t.value}: short, palette teal'`);
+  else
+    ctx.d.error('E-UNKNOWN-CHARACTER', t.loc, `${role} '${t.value}' is not defined`,
+      guess ? `did you mean '${guess}'?` : `define it before the panels: 'character ${t.value}: short, palette teal'`);
+}
+
+// ---- parenthetical items ------------------------------------------------------------------------
+
+function beat(b: CharacterBeat, ctx: Ctx): void {
+  charRef(b.who, ctx, 'character');
+  b.items = b.items.map((it) => (it.kind === 'unknown' ? classify(it.text, it.loc, ctx) : it));
+  combos(b, ctx);
+  if (b.text && !b.text.value.trim()) ctx.d.warn('W-EMPTY-TEXT', b.text.loc, 'empty dialogue', `remove the colon and quotes, or write the line`);
+}
+
+const NUM = String.raw`([-+]?(?:\d+(?:\.\d*)?|\.\d+))`;
+
+export function classify(text: string, loc: Loc, ctx: Ctx): Item {
+  const { d } = ctx;
+  const t = text.toLowerCase();
+  const unknown: Item = { kind: 'unknown', text, loc };
+
+  const at = /^(.+?) at ([A-Za-z_][\w-]*)$/.exec(text);
+  if (at) {
+    const base = at[1]!.toLowerCase();
+    const id = at[2]!;
+    const target: Token = { value: id, loc: { line: loc.line, col: loc.endCol - id.length, endLine: loc.line, endCol: loc.endCol } };
+    const baseLoc: Loc = { ...loc, endCol: loc.col + at[1]!.length };
+    if (base === 'looking') {
+      charRef(target, ctx, 'look target');
+      return { kind: 'look', target, loc };
+    }
+    const r = classify(at[1]!, baseLoc, ctx);
+    if (r.kind === 'pose' && ctx.poses.get(r.name)?.layer !== 'base' && ctx.poses.get(r.name)?.layer !== 'modifier') {
+      charRef(target, ctx, 'target');
+      return { ...r, target, loc };
+    }
+    if (r.kind !== 'unknown')
+      d.error('E-BAD-TARGET', loc, `only gestures and 'looking' take 'at <character>'`, `write 'pointing at ${id}' or 'looking at ${id}'`);
+    return unknown;
+  }
+
+  const look = /^looking(?: (.*))?$/.exec(t);
+  if (look) {
+    const dir = look[1] ?? '';
+    if ((LOOK_DIRECTIONS as readonly string[]).includes(dir)) return { kind: 'look', toward: dir as (typeof LOOK_DIRECTIONS)[number], loc };
+    const opts = [...LOOK_DIRECTIONS.map((x) => `looking ${x}`), 'looking at <character>'];
+    d.error('E-UNKNOWN-LOOK', loc, `'${text}' is not a look direction`, didYouMean(t, opts));
+    return unknown;
+  }
+
+  const head = new RegExp(`^(head turn|turn)(?: ${NUM})?$`).exec(t);
+  if (head) {
+    if (head[2] === undefined) {
+      d.error('E-MISSING-VALUE', loc, `'${head[1]}' needs an angle in degrees`, `write '${head[1]} 30'`);
+      return unknown;
+    }
+    const value = Number(head[2]) + 0;
+    if (head[1] === 'head turn' && Math.abs(value) > 90)
+      d.warn('W-CLAMP', loc, `head turn is limited to -90..90; ${value} will be clamped`, `write 'head turn ${value > 0 ? 90 : -90}', or turn the body: 'turn ${value}'`);
+    else if (Math.abs(value) > 180) d.warn('W-CLAMP', loc, `turn ${value} is outside -180..180`, `write 'turn ${((((value + 180) % 360) + 360) % 360) - 180}'`);
+    return { kind: 'raw', channel: head[1]!, value, loc };
+  }
+
+  const nm = new RegExp(`^(.+?) ${NUM}$`).exec(t);
+  const name = nm ? nm[1]! : t;
+  const num = nm ? Number(nm[2]) + 0 : undefined;
+  const nameLoc: Loc = nm ? { ...loc, endCol: loc.col + name.length } : loc;
+
+  const view = VIEW_ALIASES[name] ?? (VIEWS.includes(name) ? name : undefined);
+  if (view) {
+    if (num !== undefined) d.error('E-VIEW-WEIGHT', loc, `views take no number`, `write '${view}', or 'turn ${num}' for an in-between angle`);
+    return { kind: 'view', name: view, loc };
+  }
+  const pose = ctx.poses.get(name);
+  if (pose) {
+    if (pose.source === 'planned') notDrawn('pose', name, nameLoc, ctx);
+    const r: Extract<Item, { kind: 'pose' }> = { kind: 'pose', name, source: pose.source, loc };
+    if (num !== undefined) {
+      if (!inRange(num)) d.error('E-WEIGHT-RANGE', loc, `pose weight ${nm![2]} is outside 0..1`, `write '${name} ${clamp01(num)}'`);
+      r.weight = num;
+    }
+    return r;
+  }
+  const emo = ctx.emotions.get(name);
+  if (emo) {
+    if (emo === 'planned') notDrawn('emotion', name, nameLoc, ctx);
+    const r: Extract<Item, { kind: 'emotion' }> = { kind: 'emotion', name, source: emo, loc };
+    if (num !== undefined) {
+      if (!inRange(num)) d.error('E-WEIGHT-RANGE', loc, `emotion weight ${nm![2]} is outside 0..1`, `write '${name} ${clamp01(num)}'`);
+      r.weight = num;
+    }
+    return r;
+  }
+  if (FACE_CHANNELS.map((c) => c.toLowerCase()).includes(name) || /^[a-z]+(\.[a-z]+)+$/.test(name)) {
+    const channel = FACE_CHANNELS.find((c) => c.toLowerCase() === name) ?? name;
+    if (num === undefined) {
+      d.error('E-MISSING-VALUE', loc, `'${channel}' is a raw channel and needs a number`, `write '${channel} 0.5'`);
+      return unknown;
+    }
+    if (name.includes('.') && !POSE_CHANNELS.some((c) => name.startsWith(c + '.') || name === c))
+      d.warn('W-UNKNOWN-CHANNEL', nameLoc, `'${name}' is not a known channel`, didYouMean(name, POSE_CHANNELS, 14));
+    return { kind: 'raw', channel, value: num, loc };
+  }
+  const verb = BALLOON_WORDS[name];
+  if (verb) {
+    d.error('E-BALLOON-IN-PARENS', loc, `'${text}' is a balloon type, not a pose or emotion`, `put it before the colon: '<name> (…) ${verb}: "..."'`);
+    return unknown;
+  }
+  unknownWord(name, nameLoc, ctx);
+  return unknown;
+}
+
+/** Cross-item rules for one character line. */
+function combos(b: CharacterBeat, ctx: Ctx): void {
+  const { d } = ctx;
+  let base: Item | undefined;
+  let view: Item | undefined;
+  let look: Item | undefined;
+  const limbs = new Map<string, string>();
+  const names = new Set<string>();
+  let emoSum = 0;
+  let emoCount = 0;
+  for (const it of b.items) {
+    if (it.kind === 'unknown') continue;
+    const key = it.kind === 'raw' ? it.channel : it.kind === 'look' ? 'look' : it.name;
+    if (names.has(key) && it.kind !== 'look') d.warn('W-DUPLICATE-ITEM', it.loc, `'${key}' appears twice`, 'remove the repeat');
+    names.add(key);
+    if (it.kind === 'pose') {
+      const info = ctx.poses.get(it.name);
+      if (info?.layer === 'base' && it.weight === undefined) {
+        if (base) d.error('E-TWO-BASES', it.loc, `'${it.name}' and '${(base as { name: string }).name}' are both base poses`,
+          `keep one, or blend them with weights: '${(base as { name: string }).name} 0.6, ${it.name} 0.4'`);
+        else base = it;
+      }
+      if (info?.layer === 'gesture')
+        for (const l of info.limbs) {
+          const other = limbs.get(l);
+          if (other && other !== it.name) {
+            d.error('E-GESTURE-CONFLICT', it.loc, `'${it.name}' and '${other}' both move ${l}`, `keep one of '${other}' and '${it.name}'`);
+            break;
+          }
+          limbs.set(l, it.name);
+        }
+      if (it.target?.value === b.who.value) d.warn('W-SELF-TARGET', it.target.loc, `'${b.who.value}' targets themselves`, 'target another character');
+    } else if (it.kind === 'view' || (it.kind === 'raw' && it.channel === 'turn')) {
+      if (view) d.error('E-TWO-VIEWS', it.loc, 'a character can face only one way per panel', `keep one of '${itemText(view)}' and '${itemText(it)}'`);
+      else view = it;
+    } else if (it.kind === 'look' || (it.kind === 'raw' && it.channel === 'head turn')) {
+      if (look) d.error('E-TWO-LOOKS', it.loc, 'the head can look only one way', `keep one of '${itemText(look)}' and '${itemText(it)}'`);
+      else look = it;
+    } else if (it.kind === 'emotion') {
+      emoSum += it.weight ?? 1;
+      emoCount++;
+    }
+  }
+  if (emoCount > 1 && emoSum > 1.001) {
+    const first = b.items.find((i) => i.kind === 'emotion')!;
+    d.warn('W-EMOTION-SUM', first.loc, `emotion weights add up to ${+emoSum.toFixed(3)}; they blend as fractions of 1`,
+      `scale them to sum to 1, e.g. ${b.items.filter((i) => i.kind === 'emotion').map((i) => `'${(i as { name: string }).name} ${+(((i as { weight?: number }).weight ?? 1) / emoSum).toFixed(2)}'`).join(', ')}`);
+  }
+}
+
+/** Plain decimal, never exponent notation, so the text parses back to the same number. */
+export function num(n: number): string {
+  const s = String(n);
+  return /e/i.test(s) ? n.toFixed(20).replace(/\.?0+$/, '') : s;
+}
+
+export function itemText(it: Item): string {
+  switch (it.kind) {
+    case 'pose':
+      return `${it.name}${it.weight !== undefined ? ' ' + num(it.weight) : ''}${it.target ? ' at ' + it.target.value : ''}`;
+    case 'emotion':
+      return `${it.name}${it.weight !== undefined ? ' ' + num(it.weight) : ''}`;
+    case 'view':
+      return it.name;
+    case 'look':
+      return it.target ? `looking at ${it.target.value}` : `looking ${it.toward}`;
+    case 'raw':
+      return `${it.channel} ${num(it.value)}`;
+    case 'unknown':
+      return it.text;
+  }
+}
