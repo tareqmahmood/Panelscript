@@ -227,12 +227,24 @@ export const CAT_POSES: Readonly<Record<string, CatPoseDef>> = {
 /** Cat-only pose words (the parser's vocabulary adds these to the human poses). */
 export const CAT_POSE_NAMES = Object.keys(CAT_POSES);
 
+/** One line per cat and dog pose (docs and the skill reference). */
+export const CAT_POSE_NOTES: Readonly<Record<string, string>> = {
+  standing: 'on four paws',
+  walking: 'mid-step',
+  sitting: 'sitting up, tail wrapped',
+  loaf: 'paws tucked under, a loaf of bread',
+  lying: 'lying on the side',
+  stretching: 'front paws out, rump up',
+  pouncing: 'mid-leap',
+  'tail up': 'tail held high (add to a base)',
+};
+
 /**
  * Human poses on a cat (doc section 4, quadruped variants): gestures that use an arm raise a front
  * paw; `running` walks; `crouched` crouches. Other gestures don't apply to a cat (an error the
  * stage turns into a warning, drawing the base pose).
  */
-const HUMAN_ON_CAT: Readonly<Record<string, CatPoseDef | string>> = {
+export const HUMAN_ON_CAT: Readonly<Record<string, CatPoseDef | string>> = {
   running: 'walking',
   pointing: { layer: 'gesture', raise: 'paw' },
   waving: { layer: 'gesture', raise: 'paw' },

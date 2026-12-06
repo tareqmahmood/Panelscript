@@ -32,12 +32,12 @@ export interface ShorthandField {
 }
 
 /** Colour words a `palette` item may name (pencils palette roles that suit clothing). */
-const CLOTHING_ROLES = ['teal', 'mustard', 'navy', 'denim', 'red', 'brown', 'brown2', 'dark', 'white'];
+export const CLOTHING_ROLES = ['teal', 'mustard', 'navy', 'denim', 'red', 'brown', 'brown2', 'dark', 'white'];
 const NON_HUMAN = ['bird', 'ghost', 'floater', 'horse'];
-const CAT_WORDS = ['cat', 'kitten', 'kitty', 'quadruped'];
+export const CAT_WORDS = ['cat', 'kitten', 'kitty', 'quadruped'];
 /** Dogs are drawn on the cat rig (src/pencils/cat.ts DEFAULT_DOG). */
-const DOG_WORDS = ['dog', 'puppy', 'pup', 'doggo', 'pooch', 'hound'];
-const ROBOT_WORDS = ['robot', 'android', 'bot', 'droid', 'automaton'];
+export const DOG_WORDS = ['dog', 'puppy', 'pup', 'doggo', 'pooch', 'hound'];
+export const ROBOT_WORDS = ['robot', 'android', 'bot', 'droid', 'automaton'];
 
 /**
  * Hair colour words -> palette roles. Natural colours by default; dyed ones (pink, blue, purple)
@@ -82,11 +82,41 @@ const HAIR_TYPES: [test: (has: (w: string) => boolean) => boolean, kind: string 
   [(h) => h('long'), 'hair.long'],
   [(h) => h('shaggy') || h('scruffy') || h('messy') || h('curly') || h('hair'), 'hair.shaggy'],
 ];
-const HEIGHTS: Record<string, BuildPreset> = { short: 'short', tall: 'tall', average: 'average', medium: 'average' };
-const SHAPES: Record<string, BodyShape> = {
+export const HEIGHTS: Record<string, BuildPreset> = { short: 'short', tall: 'tall', average: 'average', medium: 'average' };
+export const SHAPES: Record<string, BodyShape> = {
   slim: 'slim', slender: 'slim', thin: 'slim', skinny: 'slim', broad: 'broad', stocky: 'broad', burly: 'broad', muscular: 'broad',
   'plus-size': 'plus', plus: 'plus', round: 'plus', heavy: 'plus', chubby: 'plus', curvy: 'plus',
   elderly: 'elderly', old: 'elderly', older: 'elderly', senior: 'elderly', aged: 'elderly',
+};
+
+/**
+ * Words the people shorthand draws, by group, for docs and the skill reference
+ * (scripts/gen-skill-reference.ts). test/skill.test.ts checks each parses without a warning.
+ */
+export const PERSON_WORDS: Readonly<Record<string, readonly string[]>> = {
+  kid: ['kid', 'child', 'small', 'little', 'young'],
+  hair: [
+    'afro', 'coily puffs', 'puff', 'box braids', 'locs', 'fade', 'buzz cut', 'pixie', 'bob', 'curly bob', 'ponytail', 'bun',
+    'messy bun', 'long hair', 'long wavy hair', 'shaggy hair', 'messy hair', 'curly hair', 'balding', 'bald',
+  ],
+  face: ['round glasses', 'scruffy beard', 'beard', 'stubble', 'moustache'],
+  coverings: ['hijab', 'headwrap', 'turban', 'beanie', 'flat cap', 'headphones'],
+  clothes: ['t-shirt', 'hoodie', 'blazer', 'jacket', 'suit', 'cardigan', 'dress', 'skirt', 'tie', 'jeans', 'trousers'],
+};
+/** Cat and dog words besides coats (FUR, patterns) and sizes, by group (checked like PERSON_WORDS). */
+export const ANIMAL_WORDS: Readonly<Record<string, readonly string[]>> = {
+  patterns: ['tabby', 'calico', 'tortoiseshell', 'tuxedo'],
+  body: ['fluffy', 'chonky', 'kitten', 'puppy', 'small', 'big'],
+  ears: ['pointed ears', 'round ears', 'folded ears', 'floppy ears'],
+  tail: ['short tail', 'long tail', 'curly tail'],
+  eyes: ['green eyes', 'yellow eyes', 'amber eyes', 'blue eyes', 'round eyes', 'slit eyes'],
+};
+/** Robot words besides shell colours (SHELL), by group (checked like PERSON_WORDS). */
+export const ROBOT_WORD_GROUPS: Readonly<Record<string, readonly string[]>> = {
+  build: ['small', 'short', 'average', 'tall'],
+  head: ['box head', 'round head'],
+  face: ['screen', 'visor', 'led eyes'],
+  extras: ['antenna', 'no antenna', 'wheels'],
 };
 
 const FILLER = new Set(['a', 'an', 'the', 'with', 'and', 'wears', 'wearing', 'in']);
@@ -295,7 +325,7 @@ function hairColor(words: readonly string[], spec: CharacterSpec): boolean {
 // ---------------------------------------------------------------- cats
 
 /** Coat words: base colour role, tabby stripe role, eye colour role. */
-const FUR: Readonly<Record<string, { fur: string; stripe: string; eyes: string }>> = {
+export const FUR: Readonly<Record<string, { fur: string; stripe: string; eyes: string }>> = {
   black: { fur: 'hair-black', stripe: 'dark', eyes: 'sun' },
   white: { fur: 'white', stripe: 'hair-grey', eyes: 'hair-blue' },
   ginger: { fur: 'mustard', stripe: 'hair-auburn', eyes: 'leaf' },
@@ -315,7 +345,7 @@ export const BUILTIN_COAT_WORDS: readonly string[] = [
   ...Object.keys(FUR), 'tabby', 'striped', 'stripy', 'mackerel', 'calico', 'tortoiseshell', 'tortie', 'patchy', 'patches', 'tuxedo', 'tux',
   'fluffy', 'longhair', 'long-haired', 'floofy', 'fuzzy', 'chonky', 'chonk', 'fat', 'chubby', 'chunky', 'plump', 'round',
 ];
-const EYE_COLOURS: Readonly<Record<string, string>> = {
+export const EYE_COLOURS: Readonly<Record<string, string>> = {
   green: 'leaf', yellow: 'sun', amber: 'mustard', gold: 'mustard', golden: 'mustard', orange: 'mustard', blue: 'hair-blue', copper: 'mustard',
 };
 
@@ -443,7 +473,7 @@ function catFromShorthand(id: string, flat: readonly (readonly string[])[], fiel
 // ---------------------------------------------------------------- robots
 
 /** Shell colours a robot may name (clothing roles plus metals). */
-const SHELL: Readonly<Record<string, string>> = {
+export const SHELL: Readonly<Record<string, string>> = {
   metal: 'hair-grey', metallic: 'hair-grey', silver: 'hair-grey', steel: 'hair-grey', chrome: 'hair-grey', grey: 'hair-grey', gray: 'hair-grey',
   ...Object.fromEntries(CLOTHING_ROLES.map((r) => [r, r])),
 };

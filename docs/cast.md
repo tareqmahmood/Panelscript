@@ -10,8 +10,8 @@ for anyone.
 
 ## Built-in cast
 
-Start a script character from one of these ids to get the canonical look. Any further words
-refine it (`character noor: navy hijab`).
+Use one of these ids in a panel without a `character` line to get the canonical look, or start a
+`character` line from it to refine it (`character noor: navy hijab`).
 
 | id | Look | Silhouette at strip size |
 |---|---|---|

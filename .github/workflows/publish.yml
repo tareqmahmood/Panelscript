@@ -1,0 +1,48 @@
+# Publish to npm when a GitHub release is published (tag vX.Y.Z matching package.json).
+# Uses npm trusted publishing (OIDC): no NPM_TOKEN secret exists. npm verifies that this workflow
+# file, in this repository and environment, is the configured trusted publisher, and the package
+# gets a provenance attestation. Never publish from a local machine.
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10. Pinned, and older than the
+      # 60-day min-release-age in .npmrc.
+      - run: npm install -g npm@11.21.0
+      - name: Tag matches package.json version
+        run: |
+          version="v$(node -p 'require("./package.json").version')"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "release tag $GITHUB_REF_NAME does not match package.json $version"; exit 1
+          fi
+      # ignore-scripts=true is set in .npmrc, so no install or lifecycle scripts run.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm pack --dry-run
+      - run: npm publish --provenance --access public

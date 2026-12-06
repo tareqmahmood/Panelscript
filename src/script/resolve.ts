@@ -4,6 +4,7 @@
  */
 import type { CharacterBeat, EmotionBlock, Field, Item, Loc, PoseBlock, PoseLayer, PropBeat, Script, SizeWord, Source, Token, Words } from './ast.ts';
 import { loadPropView } from '../props/index.ts';
+import { CAST } from '../pencils/cast.ts';
 import { Diags, didYouMean, suggest } from './diag.ts';
 import { IDENT, NUMBER } from './lines.ts';
 import { checkStyleValues } from './style-check.ts';
@@ -61,6 +62,8 @@ export function resolve(ast: Script, d: Diags, opts: ResolveOptions = {}): void 
   for (const n of Object.keys(packs.emotions)) ctx.emotions.set(n, 'pack');
   for (const n of Object.keys(packs.props)) ctx.props.add(n);
   for (const n of Object.keys(packs.characters)) ctx.chars.add(n);
+  // the built-in cast (mia, rex, grace ...) can appear without a `character` line
+  for (const n of Object.keys(CAST)) ctx.chars.add(n);
 
   definitions(ast, ctx);
   styles(ast, ctx);
@@ -70,7 +73,7 @@ export function resolve(ast: Script, d: Diags, opts: ResolveOptions = {}): void 
   for (const p of ast.poses) poseBlock(p, ctx);
   for (const e of ast.emotions) emotionBlock(e, ctx);
   for (const c of ast.characters) {
-    if (c.traits.length === 0 && c.fields.length === 0)
+    if (c.traits.length === 0 && c.fields.length === 0 && !(c.id.value in CAST))
       d.warn('W-EMPTY-CHARACTER', c.id.loc, `character '${c.id.value}' has no traits`, `e.g. 'character ${c.id.value}: short, messy bun, palette teal'`);
     for (const f of c.fields)
       if (!CHARACTER_KEYS.includes(f.key))

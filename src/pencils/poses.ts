@@ -174,6 +174,26 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
 
 export const POSE_NAMES = Object.keys(POSES);
 
+/** One line per built-in pose (docs and the skill reference). */
+export const POSE_NOTES: Readonly<Record<string, string>> = {
+  standing: 'upright, arms relaxed',
+  sitting: 'seated on a chair, bench, stool or kerb the setting provides',
+  slumped: 'spine and head sag (add to standing or sitting)',
+  pointing: "one arm aims; 'pointing at <who>' turns toward them",
+  'arms raised': 'both arms up: joy, triumph, panic; holds a prop aloft',
+  'arms crossed': 'arms folded over the chest',
+  shrugging: 'shoulders up, palms out',
+  waving: 'one hand up, open',
+  running: 'mid-stride, leaning forward',
+  crouched: 'knees bent, leaning in',
+  leaning: 'casual sideways lean, legs crossed',
+  facepalm: 'hand over the face, head down',
+  thinking: 'hand to chin, other arm across',
+  'hands on hips': 'fists on hips, elbows out',
+  typing: 'hands at desk height; sits if no base is given',
+  holding: "a free arm held out; 'holding <prop>' adds it for you",
+};
+
 /** A pose by name: built-in, or from a pack in use (see overlay.ts). */
 export function poseDef(name: string): PoseDef | undefined {
   return Object.prototype.hasOwnProperty.call(POSES, name) ? POSES[name] : activeOverlay()?.poses[name];

@@ -45,7 +45,7 @@ export interface Setting {
   warnings: string[];
 }
 
-const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
+export const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
   park: { place: 'park', pieces: ['hills', 'ground', 'lamp', 'tree'] },
   garden: { place: 'park', pieces: ['hills', 'ground', 'tree'] },
   outdoors: { place: 'outdoors', pieces: ['hills', 'ground'] },
@@ -84,7 +84,7 @@ const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
   home: { place: 'room', pieces: ['wall', 'floor', 'window'] },
 };
 
-const PIECE_WORDS: Record<string, PieceName> = {
+export const PIECE_WORDS: Record<string, PieceName> = {
   bench: 'bench', lamp: 'lamp', lamppost: 'lamp', 'lamp post': 'lamp', streetlight: 'lamp', tree: 'tree', trees: 'tree',
   desk: 'desk', window: 'window', fridge: 'fridge', counter: 'counter', shelf: 'shelf', shelves: 'shelf', bike: 'bike',
   bicycle: 'bike', hills: 'hills', hill: 'hills', houses: 'houses', house: 'houses', kerb: 'kerb', curb: 'kerb',
@@ -96,12 +96,12 @@ const PIECE_WORDS: Record<string, PieceName> = {
   bookcase: 'bookcase', bookshelf: 'bookcase', books: 'bookcase', plant: 'plant', plants: 'plant',
 };
 
-const TIMES: Record<string, TimeOfDay> = {
+export const TIMES: Record<string, TimeOfDay> = {
   dawn: 'dawn', sunrise: 'dawn', morning: 'morning', day: 'day', daytime: 'day', noon: 'day', midday: 'day',
   afternoon: 'day', dusk: 'dusk', sunset: 'dusk', evening: 'dusk', twilight: 'dusk', night: 'night', midnight: 'night',
   'late night': 'night', nighttime: 'night',
 };
-const SEASONS: Record<string, Season> = { spring: 'spring', summer: 'summer', autumn: 'autumn', fall: 'autumn', winter: 'winter' };
+export const SEASONS: Record<string, Season> = { spring: 'spring', summer: 'summer', autumn: 'autumn', fall: 'autumn', winter: 'winter' };
 const FILLER = new Set(['a', 'an', 'the', 'at', 'in', 'on', 'of', 'with', 'near', 'by', 'late', 'early', 'old', 'small', 'big', 'quiet']);
 
 export const SETTING_WORDS: readonly string[] = [...Object.keys(PLACES), ...Object.keys(PIECE_WORDS), ...Object.keys(TIMES), ...Object.keys(SEASONS)];

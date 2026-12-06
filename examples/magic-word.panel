@@ -1,0 +1,19 @@
+title: The Magic Word
+
+character lena: average, skin olive, ponytail, headphones, hoodie, palette teal
+
+panel wide: office
+  lena (sitting, typing, annoyed): "Fix the bug. FIX. THE. BUG."
+  grace (standing, holding coffee-mug, curious): "Still arguing with the AI?"
+
+panel medium: office
+  lena (sitting, facing right, unimpressed): "It's a model, Grace. Manners don't matter."
+  grace (standing, thinking, amused 0.6): "Humour me."
+
+panel medium: office
+  lena (sitting, typing, facing right, embarrassed 0.6, worried 0.4) whispers: "...please?"
+  sfx: "DING!"
+
+panel wide: office
+  lena (sitting, arms raised, joyful): "All tests pass!"
+  grace (standing, arms crossed, smug): "Forty years of managing engineers."

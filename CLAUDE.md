@@ -42,7 +42,7 @@ Fix and re-render before calling it done. Update snapshots only after visually c
 ## Commands
 ```
 npm ci              install (scripts disabled)
-npm run build       bundle with esbuild
+npm run build       dist/ (esbuild bundle + .d.ts) and bin/panelscript.js
 npm test            unit + snapshot tests
 npm run render      render examples/*.panel to SVG and PNG
 npm run dev         serve the playground locally
@@ -73,6 +73,14 @@ example in `examples/`.
   `npm run gallery` -> out/gallery/ proof sheets.
 - M9 done: playground (`playground/`, `npm run dev`, `npm run build:playground`), deployed by
   .github/workflows/pages.yml (actions pinned by SHA). Pages source must be "GitHub Actions".
+- M10 done: Claude Code skill `skill/panelscript/` (SKILL.md + reference.md). reference.md is
+  generated: `npm run skill:reference` after any vocabulary change (test/skill.test.ts fails if
+  stale). CLI `src/cli.ts` -> `bin/panelscript.js` (`render`, `check`). Built-in cast ids need no
+  `character` line.
+- M11 set up (not published): package.json publish fields, `npm run build` = dist/panelscript.js
+  + dist/*.d.ts (tsconfig.build.json) + bin/. CI: .github/workflows/ci.yml; release ->
+  .github/workflows/publish.yml (trusted publishing, OIDC, environment `npm`). CHANGELOG.md.
+  Never `npm publish` locally; bump version + CHANGELOG, then create a GitHub release `vX.Y.Z`.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
@@ -80,5 +88,5 @@ example in `examples/`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 ## Milestones left
-10. Claude Code skill: SKILL.md documenting the script format and render-look-fix loop.
-11. Publish to npm with provenance (GitHub Actions only).
+None. Next: publish 0.1.0 (owner: npm trusted publisher + GitHub release), then polish the
+open items (custom script poses, emanata, balloons in crowded medium shots).

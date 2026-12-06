@@ -1,22 +1,62 @@
 {
   "name": "panelscript",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Comics written as code. Claude does the pencils. Panelscript inks and letters.",
-  "type": "module",
+  "version": "0.1.0",
+  "description": "Comics written as code: turn a short screenplay-like .panel script into an SVG comic strip. Claude does the pencils. Panelscript inks and letters.",
+  "keywords": [
+    "comics",
+    "comic-strip",
+    "svg",
+    "cartoon",
+    "screenplay",
+    "dsl",
+    "generative-art",
+    "claude",
+    "llm"
+  ],
+  "homepage": "https://github.com/tareqmahmood/Panelscript#readme",
+  "bugs": {
+    "url": "https://github.com/tareqmahmood/Panelscript/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tareqmahmood/Panelscript.git"
+  },
   "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/panelscript.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/panelscript.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "panelscript": "bin/panelscript.js"
+  },
+  "files": [
+    "dist/",
+    "bin/",
+    "README.md",
+    "LICENSE",
+    "src/letterer/fonts/OFL.txt",
+    "skill/"
+  ],
+  "sideEffects": false,
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/panelscript.js",
+    "build": "node scripts/build.ts && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc --noEmit -p playground",
     "test": "node --test test/",
     "test:update": "UPDATE_SNAPSHOTS=1 node --test test/snapshot.test.ts",
     "render": "node scripts/render-examples.ts",
     "gallery": "node scripts/gallery.ts",
     "build:playground": "node scripts/build-playground.ts",
-    "dev": "node scripts/build-playground.ts --serve"
+    "dev": "node scripts/build-playground.ts --serve",
+    "skill:reference": "node scripts/gen-skill-reference.ts"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

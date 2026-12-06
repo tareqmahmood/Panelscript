@@ -68,4 +68,18 @@ export const ARJUN: CharacterSpec = {
 export const CAST: Readonly<Record<string, CharacterSpec>> = {
   mia: MIA, rex: REX, amara: AMARA, kenji: KENJI, priya: PRIYA, diego: DIEGO, noor: NOOR, sam: SAM, grace: GRACE, zuri: ZURI, arjun: ARJUN,
 };
+/** The look of each built-in cast member in words (docs and the skill reference). */
+export const CAST_LOOKS: Readonly<Record<string, string>> = {
+  mia: 'short, light skin, brown bun, round glasses, teal top, navy trousers',
+  rex: 'tall, light skin, shaggy dark brown hair and beard, mustard hoodie, jeans',
+  amara: 'tall and slim, deep skin, long black box braids, mustard dress',
+  kenji: 'average and slim, fair skin, black fade, navy blazer, red tie',
+  priya: 'short, brown skin, long wavy black hair, teal cardigan, navy skirt',
+  diego: 'average and broad, tan skin, dark brown locs, moustache, red t-shirt, jeans',
+  noor: 'average, olive skin, red hijab, denim top, navy trousers',
+  sam: 'short and plus-size, light skin, auburn curly bob, mustard t-shirt, jeans',
+  grace: 'short, elderly (stooped), deep skin, white coily puff, round glasses, red cardigan',
+  zuri: 'kid, brown skin, coily puffs, teal dress',
+  arjun: 'tall and broad, brown skin, navy turban, full black beard, teal top',
+};
 export const LINEUP = ['amara', 'kenji', 'priya', 'diego', 'noor', 'sam', 'grace', 'zuri', 'arjun'] as const;

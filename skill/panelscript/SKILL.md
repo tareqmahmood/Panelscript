@@ -1,0 +1,246 @@
+---
+name: panelscript
+description: Write, render and fix comic strips with Panelscript, a library that turns a short screenplay-like `.panel` script into an SVG comic strip. Use this when the user asks for a comic, comic strip, webcomic, cartoon or gag strip, or mentions a `.panel` file, Panelscript, `renderScript`, or rendering or fixing a comic.
+---
+
+# Panelscript
+
+You write a short `.panel` script: who is there, what they say and how they feel. Panelscript does
+the rest: staging, facing, camera, inking in a house style, balloons and tails. Your job is the
+pencils (script, characters, props) and the review: render, look at the picture, fix, repeat.
+
+- Full built-in vocabulary (poses, emotions, cast, character words, settings, props, styles,
+  packs): [reference.md](reference.md). Look words up there; don't guess.
+- Unknown names are errors with a did-you-mean, so a typo never renders silently.
+
+## 1. A complete script
+
+```
+title: Merge Conflict
+style: hybrid                # optional: hybrid (default), loose, retro, bold, clean
+use: office                  # optional packs: office, pets, noir
+
+character amara: tall, skin deep, box braids, palette red
+character kenji: average, slim, fair skin, fade, blazer, palette navy
+
+panel wide: office, night
+  amara (sitting, typing, tired 0.7): "One last merge."
+  kenji (standing, holding coffee-mug, curious): "Conflicts?"
+
+panel medium: office, night
+  amara (sitting, facing right, smug): "None. I resolved them all."
+
+panel medium: office, night
+  kenji (standing, pointing at amara, worried): "By deleting my branch?"
+
+panel close-up: amara (looking front, embarrassed 0.6, amused 0.4): "...Conflicts resolved."
+```
+
+Rules: top-level lines start at column 1; panel lines are indented two spaces. `#` starts a
+comment (outside quotes; `#f3ead8` hex colours are fine). Text goes in straight double quotes.
+
+## 2. Syntax
+
+**Header** (before characters and panels): `title: <text>` (drawn above the strip),
+`style: <id>`, `use: <pack>, <pack>`.
+
+**Characters.** `character <id>: <comma-separated words>`. Ids are lowercase words with `-`.
+- People: height, body shape, skin, hair (+ colour), face, head covering, clothes and
+  `palette <colour>` (the top's colour). `character diego: average, broad, skin tan, locs, moustache, t-shirt, palette red`
+- Built-in cast ids (`mia rex amara kenji priya diego noor sam grace zuri arjun`) need no
+  `character` line; a line with one of those ids refines that look.
+- Cats and dogs: `character pip: cat, small, ginger tabby` / `character rufus: dog, golden`.
+- Robots: `character bolt: robot, tall, palette metal teal`.
+- Cats, dogs and robots take an indented block (people don't yet):
+  ```
+  character bolt: robot, tall, palette metal teal
+    head: box, size 1.1
+    eyes: visor
+  ```
+- Words it can't draw are warnings and get skipped, never errors.
+
+**Panels.** `panel <shot>[, <angle>] [(style <id>)]: <setting>`
+- Shots: `wide`, `medium`, `close-up`, `extreme close-up`. Angles: `low angle`, `high angle`.
+- Setting: comma words, such as `office, night` or `park, bench, dusk` or `server room`. If you
+  leave it out, the panel stays where the last one was.
+- A close-up can put its subject on the panel line: `panel close-up: rex (smug): "Told you."`
+- `(style memory)` switches one panel to another style (flashbacks).
+
+**Panel lines** (indented):
+```
+  <who> (<items>): "dialogue"            speech balloon
+  <who> (<items>) whispers: "..."        also: says, shouts, thinks
+  <who> (<items>)                        in the shot, silent
+  caption: "Meanwhile..."                caption box
+  sfx: "CRASH" near <who|prop>           sound effect next to its source
+  prop <id> on desk, near mia, facing left, small
+  prop <id> off                          take a placed prop away
+```
+- The line order is the reading order. In each place, characters stand left to right in the
+  order they speak, and they keep those spots in every panel there (continuity). A panel where
+  the right-hand character speaks first gets a warning, and its balloons stack top to bottom.
+  The same speaker twice in a row gives linked balloons.
+- At most 2 or 3 characters per panel reads well. Everyone in the panel needs a line, even a
+  silent one.
+
+**Items in the parentheses** (comma-separated, any order):
+| kind | examples |
+|---|---|
+| base pose (one) | `standing`, `sitting`, `running` (cats: `loaf`, `walking`...) |
+| modifier | `slumped`, `crouched`, `leaning` |
+| gesture (one per arm) | `pointing at rex`, `waving`, `arms crossed`, `facepalm`, `thinking`, `shrugging`, `hands on hips`, `typing`, `arms raised` |
+| view (one) | `front`, `facing left/right`, `profile left/right`, `back left/right`, `back`, or `turn 30` |
+| look | `looking at mia`, `looking front/up/down/left/right`, `head turn -40` |
+| emotions, weights 0..1 | `joyful`, `worried 0.6, annoyed 0.4` |
+| face values | `wide 1`, `blush 0.8`, `sweat 0.6`, `mo 1` (mouth open), `happy 0.4` |
+| props | `holding coffee-mug`, `holding a large trophy`, `holding phone size 0.8` (two at most) |
+
+- With no view, characters face whoever they talk to. Write a view only to override it. Views
+  are screen directions: `facing left` turns toward the left edge of the panel, whatever the
+  furniture is doing.
+- A character with no base pose keeps the one from their last panel in the same place.
+
+**Emotions you define** (they mix the built-ins and then set face values):
+```
+emotion sheepish:
+  mix: embarrassed 0.6, amused 0.4
+  blush: 0.8
+```
+or on one line: `emotion sheepish: embarrassed 0.6, amused 0.4`.
+
+**Styles you define** (only what differs from the parent):
+```
+style memory extends loose:
+  color: mode mono, paper #f3ead8, ink #4a3b2a
+  line: wobble 1.5
+```
+Then use `style: memory` or `panel wide (style memory): ...`. The keys and allowed values are in
+reference.md. Out-of-range values are errors that give the range.
+
+**Packs.** `use: office` adds that pack's props, poses (`presenting`, `on phone`), emotions and
+setting phrases (`war room`). Pack names only resolve when the pack is in use; the error tells you
+which `use:` to add.
+
+**Don't:** write custom `pose` blocks (they parse but aren't drawn yet), or raw limb channels
+such as `forelimb.primary.upper 120` (skipped). Pick a built-in or pack pose.
+
+## 3. Writing a good strip
+
+- **3 or 4 panels.** Panel 1 sets up the situation, the middle panel turns it, and the **last
+  panel lands the punchline**. Nothing should come after the punchline.
+- **12 words or fewer per balloon, 2 balloons or fewer per panel.** Cut words until it hurts. A
+  caption is for time or place ("Three hours later."), not for explaining the joke.
+- **Let the picture do the work.** The punchline panel is often silent or one word, and the
+  reader gets it from a pose or a face (`horrified`, `facepalm`, `smug, arms crossed`). If the joke
+  only works in the text, rethink the beat.
+- **Vary the shots.** Open `wide` to set the scene, use `medium` for the exchange, and go `close-up`
+  for the reaction. Don't use the same shot four times.
+- **Contrast emotions.** Two characters with the same face read flat. Blends (`worried 0.6,
+  amused 0.4`) give more nuance than one strong emotion.
+- **Cast.** Make the cast diverse in skin tone, build, age, hair and dress. Share the roles
+  fairly: who is the expert, who makes the mistake and who gets the punchline should rotate,
+  not follow gender, age or ethnicity. No stereotypes: no accents written out phonetically,
+  no jokes about who someone is. Built-in cast ids are a quick way to get there. Don't name or
+  depict real people.
+- **Pick distinct silhouettes.** Characters who share a panel should differ in height, hair or
+  palette, so the reader tells them apart at strip size.
+
+## 4. Inventing props
+
+Use a built-in prop if one fits (`coffee-mug laptop phone rubber-duck book coffee-to-go plant
+sticky-note pizza-slice trophy umbrella balloon`, plus pack props). Otherwise draw one as SVG in
+the script, and the Inker restrokes it in the house style:
+
+```
+prop gpu height 0.62 grip 80 54:
+  <svg viewBox="0 0 160 64">
+    <rect x="4" y="6" width="152" height="46" rx="6" fill="#2c2f36"/>
+    <circle cx="48" cy="29" r="18" fill="#9db8d6"/>
+    <circle cx="112" cy="29" r="18" fill="#9db8d6"/>
+    <rect x="16" y="50" width="96" height="9" fill="#dcae52"/>
+  </svg>
+```
+
+- **Header words:** `height <n>` is the natural height in head heights (a mug is 0.4, a laptop
+  0.7, a plant 1, a person 2.7). `grip <x> <y>` is where the hand holds it, in viewBox units.
+  `side` marks a profile drawing.
+- **Shapes:** use `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon` and `path`, plus `g`
+  and `transform`. Keep to simple closed shapes with plain hex fills, about 3 to 12 of them. Big
+  shapes first, details on top. Hairline details vanish at strip size, so make every part bold.
+- **Always give a `viewBox`.** Draw it facing right; a holder facing left mirrors it.
+- **Never use** `<text>` (lettering belongs to the Letterer), `<script>`, `<image>`, `<use>`,
+  `<style>`, `on*` handlers, external `href`s, or `<foreignObject>`. These are rejected with an
+  error at the line inside the SVG.
+- **Colours** snap to the style's palette, so pick clear, different hues for parts that must read
+  apart. A `linearGradient` fill asks for halftone shading.
+- **Strokes:** thick strokes (4 or more) become filled tubes (handles, cables); thin ones are
+  redrawn at house weight.
+- **Side view:** if the prop looks different in profile, define a second drawing with the same
+  id: `prop laptop side height 0.7: <svg>...`. Held props use it when the holder is near
+  profile.
+- **Sets come furnished.** An `office` desk already has a monitor and a mug, a `kitchen` has a
+  counter and a fridge (see the settings table in reference.md). Place a prop only when the joke
+  needs it. A crowded desk gives a "no free spot" warning.
+- **Placing:** `prop gpu on table, near diego` puts it on a set piece (if the set has no table, a
+  small side table is drawn). `holding gpu` puts it in a hand. A placed prop stays put in later
+  panels in the same room until `prop gpu off` or someone picks it up.
+
+## 5. Render, look, fix
+
+**Render.** Use the CLI (it has no dependencies; Node 20 or later):
+```
+panelscript check strip.panel                  # diagnostics only
+panelscript render strip.panel -o strip.svg    # writes the SVG and prints diagnostics
+panelscript render strip.panel --style retro
+```
+Run it with `npx panelscript ...` when `panelscript` is installed in the project, or with
+`node node_modules/panelscript/bin/panelscript.js ...`. Inside the Panelscript repo, use
+`node bin/panelscript.js` after `npm run build`.
+
+Or use the API:
+```ts
+import { renderScript } from 'panelscript';
+const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
+```
+
+**Read the diagnostics.** Each one is
+`file:line:col severity CODE: message (fix: suggestion)`, for example
+`strip.panel:7:12 error E-UNKNOWN-POSE: unknown pose 'sittin' (fix: did you mean 'sitting'?)`.
+Apply the fix it suggests. Errors stop the render (exit code 1, nothing written). Warnings
+without a line number (`strip.panel: warning panel 2: setting word 'cubicle' isn't drawn yet`)
+are things the engine skipped. Read them, because a skipped word may be the one your joke needs.
+Common slips:
+- `happy` is a face value, not an emotion, so it needs a number (`happy 0.5`). You probably
+  meant `joyful`.
+- `holding coffee mug`: prop names are one word, so write `holding coffee-mug`.
+- `mia whispering: "..."` is wrong. Write the verb before the colon: `mia whispers: "..."`.
+- A dialogue line at column 1 has to be indented under its panel.
+
+**Look at the picture.** The CLI writes SVG. To see it, convert it to PNG with whatever is
+available (`rsvg-convert -o strip.png strip.svg`, `resvg strip.svg strip.png`,
+`magick strip.svg strip.png`, `inkscape`, or a headless browser screenshot), then open the PNG.
+Inside the Panelscript repo, run `node scripts/render.ts strip.svg`. Always look; a clean run
+only means the script parsed. Check:
+1. **Faces:** no balloon, caption or SFX covers a face.
+2. **Tails:** each tail points at the mouth of the right speaker.
+3. **Reading order:** balloons read left to right, then top to bottom, in script order. The
+   first speaker should be on the left.
+4. **Clipping:** no balloon, head, hand or prop is cut off by a panel edge, and no prop sits
+   out of frame.
+5. **Poses and faces:** each pose reads as intended, and the emotion is visible at strip size.
+6. **The joke:** cover the text. Does the last panel still land from the picture alone? Then
+   read just the text. Is it short?
+
+**Common fixes:**
+| problem | fix |
+|---|---|
+| balloons cross or read in the wrong order | swap the panel's lines so the left-hand character speaks first (spots are kept per place, so check the first panel there too) |
+| balloon covers a face or is squeezed | shorten the text; use a wider shot (`medium` to `wide`); move an `sfx` line last |
+| tail points the wrong way or a speaker faces away | give an explicit view: `facing left`, `profile right` |
+| the reaction doesn't read | go `close-up` and strengthen the emotion (`horrified`, `wide 1`) |
+| prop cut off or tiny | `small` / `large` / `size 1.3`; place it `on desk, near <who>` |
+| a balloon is pushed below the heads, over bodies | use `wide` for two-person panels with long lines, or shorten the text |
+| too crowded | split the panel in two, or drop a character from it |
+| panels look the same | change the shot sizes or add an angle (`low angle` for triumph) |
+
+Render again after each fix, and stop when all six checks pass.

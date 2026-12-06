@@ -55,21 +55,64 @@ or download SVG/PNG. Everything runs in your browser. Locally: `npm run dev`.
   Comic Neue; balloons never cover faces and tails point at the speaker.
 - **Packs** – vocabulary as data (`use: office`): styles, characters, poses, emotions, props; see [docs/packs.md](docs/packs.md).
 
-## Status
+## Install and use
 
-Early and moving fast; not on npm yet. See `examples/` for scripts.
+```
+npm install panelscript
+```
+
+```ts
+import { renderScript } from 'panelscript';
+const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro' });
+```
+
+Zero runtime dependencies; runs in browsers and Node 20+. The package also has a small CLI:
+
+```
+npx panelscript render strip.panel -o strip.svg [--style retro]   # write the SVG
+npx panelscript check strip.panel                                 # diagnostics only
+```
+
+Diagnostics print as `file:line:col severity CODE: message (fix: ...)`, and the exit code is 1 when
+the script has errors.
+
+## Using with Claude Code
+
+The package ships a Claude Code skill in [`skill/panelscript/`](skill/panelscript/): `SKILL.md`
+(the syntax, how to write a strip that lands, how to draw props, and the render, look, fix loop)
+and `reference.md` (every built-in word, generated from the source). To install it, copy the
+folder into your skills directory:
+
+```
+cp -r node_modules/panelscript/skill/panelscript ~/.claude/skills/      # for you, everywhere
+cp -r node_modules/panelscript/skill/panelscript .claude/skills/        # for one project
+```
+
+Then ask Claude for a comic. The skill teaches it to:
+- write 3 or 4 panels: setup, turn, then the punchline in the last panel, with 12 words or
+  fewer per balloon and 2 balloons or fewer per panel;
+- let a pose or an expression land the joke, and vary the shots (wide, medium, close-up);
+- cast diversely, share the roles fairly and avoid stereotypes;
+- draw new props as simple SVG (closed shapes, a `viewBox`, no text) with `height`, `grip` and
+  an optional side view;
+- render with the CLI, convert the SVG to PNG and look at it, then check that balloons are off
+  faces, tails point at speakers, the reading order is right, nothing is clipped, and the joke
+  reads from the picture. Then fix it (reorder lines, change the shot, shorten text, set a
+  facing) and render again.
+
+## Development
 
 ```
 npm ci            # install dev tools (install scripts disabled)
 npm test
 npm run render    # examples/*.panel -> out/examples/*.svg and .png
+npm run build     # dist/ (library + .d.ts) and bin/panelscript.js
 ```
 
-```ts
-import { renderScript } from './src/index.ts';
-const { svg, diagnostics } = renderScript(text);
-```
+Releases are published from GitHub Actions only (npm trusted publishing with provenance); see
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT. The bundled Comic Neue font is under the SIL Open Font License 1.1.
+MIT. The bundled Comic Neue font (lettered as paths) is under the SIL Open Font License 1.1,
+included as `src/letterer/fonts/OFL.txt`.

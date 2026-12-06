@@ -4,3 +4,4 @@ dist/
 !docs/**/*.png
 out/
 playground/dist/
+/bin/

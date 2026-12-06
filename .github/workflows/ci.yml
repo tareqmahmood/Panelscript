@@ -1,0 +1,35 @@
+# Typecheck, test and build on every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      # ignore-scripts=true is set in .npmrc, so no install scripts run.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Check the package contents
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const files = require("./pack.json")[0].files.map((f) => f.path);
+            const bad = files.filter((f) => /^(examples|test|out|playground|node_modules|scripts|studies)\//.test(f) || f.endsWith(".panel"));
+            if (bad.length) { console.error("unexpected files in the package:", bad); process.exit(1); }
+            console.log(files.length, "files in the package");
+          '
