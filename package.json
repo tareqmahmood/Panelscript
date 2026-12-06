@@ -50,7 +50,7 @@
   "scripts": {
     "build": "node scripts/build.ts && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit && tsc --noEmit -p playground",
-    "test": "node --test test/",
+    "test": "node --test 'test/*.test.ts'",
     "test:update": "UPDATE_SNAPSHOTS=1 node --test test/snapshot.test.ts",
     "render": "node scripts/render-examples.ts",
     "gallery": "node scripts/gallery.ts",
