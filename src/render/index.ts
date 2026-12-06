@@ -22,6 +22,7 @@ import { parse } from '../script/index.ts';
 import type { Diagnostic, Panel, Script } from '../script/index.ts';
 import { didYouMean } from '../script/diag.ts';
 import { FORMATS, isFormat, layoutFormat } from './formats.ts';
+import { formatName } from '../script/index.ts';
 import type { Format, PageTitle } from './formats.ts';
 import type { PanelRect } from './layout.ts';
 import { planScript } from './plan.ts';
@@ -44,8 +45,9 @@ export interface RenderOptions {
    * Layout; overrides the script's `format:` line. `strip` (default): one row, 1200 wide.
    * `vertical`: a column of 4:5 panels, 1080 wide. `square`: a grid in 1080 x 1080. `mobile`: a grid in 1080 x 1350 (4:5).
    * `carousel`: one 1080 x 1350 slide per panel (see `svgs`). `story`: 1080 x 1920 with the top
-   * and bottom 250 px kept clear. For the social formats `width` is the width of one image
-   * (default 1080).
+   * and bottom 250 px kept clear. `book`: comic-book pages, 1080 x 1620 (2:3), one per `page`
+   * (see `svgs`); a script with `page` lines is always a book. For the social formats and book
+   * `width` is the width of one image (default 1080). `comic` is another name for `book`.
    */
   format?: Format;
   /** Carousel: start with a title card slide (default true when the script has a title). */
@@ -54,11 +56,11 @@ export interface RenderOptions {
 
 export interface RenderResult {
   /**
-   * The whole comic as one SVG. For a carousel this is a contact sheet (every slide side by side,
-   * for previewing); post the slides in `svgs`.
+   * The whole comic as one SVG. For a carousel or a book of two or more pages this is a contact
+   * sheet (every slide or page side by side, for previewing); post the slides in `svgs`.
    */
   svg: string;
-  /** One SVG per image to post: the slides of a carousel, otherwise just `svg`. */
+  /** One SVG per image to post: the slides of a carousel, the pages of a book, otherwise just `svg`. */
   svgs: string[];
   /** The format used (the option, else the script's `format:` line, else `strip`). */
   format: Format;
@@ -83,10 +85,13 @@ function widthOf(opts: RenderOptions, base = DEFAULT_WIDTH): number {
 /** Parse and render. Parse errors produce an SVG listing them instead of throwing. */
 export function renderScript(text: string, opts: RenderOptions = {}): RenderResult {
   const { ast, diagnostics } = parse(text, opts.packs ? { packs: opts.packs } : {});
+  const paged = ast.panels.find((p) => p.page);
+  const asked = opts.format === undefined ? undefined : formatName(String(opts.format));
+  if (paged && asked && asked !== 'book') diagnostics.push(pageFormatError(paged.page!.loc, asked));
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) {
     const svg = errorSvg(errors, widthOf(opts));
-    const format = isFormat(opts.format) ? opts.format : 'strip';
+    const format = asked ?? 'strip';
     return { svg, svgs: [svg], format, diagnostics, warnings: [] };
   }
   const r = renderAst(ast, opts);
@@ -129,7 +134,10 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
   const layout = layoutFormat(
     format,
     ast.panels.map((p) => p.shot.size),
-    { gutter: stripStyle.panel.gutter, people, ...(title ? { title } : {}), ...(opts.titleCard !== undefined ? { titleCard: opts.titleCard } : {}) },
+    {
+      gutter: stripStyle.panel.gutter, people, ...(title ? { title } : {}), ...(opts.titleCard !== undefined ? { titleCard: opts.titleCard } : {}),
+      ...(format === 'book' ? { pages: ast.panels.flatMap((p, start) => (p.page ? [{ start, ...(p.page.title ? { title: p.page.title.value } : {}) }] : [])) } : {}),
+    },
     titleWidth,
   );
 
@@ -165,6 +173,8 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
     const body: string[] = [];
     body.push(`<rect width="${page.width}" height="${page.height}" fill="${pal.paper}"/>`);
     if (page.title) body.push(titleSvg(page.title, pal.ink, addDef));
+    if (page.heading) body.push(titleSvg(page.heading, pal.ink, addDef));
+    if (page.folio) body.push(titleSvg(page.folio, pal.ink, addDef));
     // page 0 keeps the strip's 'sb' prefix; later pages get their own, so a contact sheet's ids stay unique
     const borderCtx = createInkContext(pi === 0 ? 'sb' : `sb${pi}_`);
     if (page.card && stripStyle.panel.border > 0) body.push(ink([borderPrim(page.card, stripStyle, -1)], stripStyle, borderCtx));
@@ -173,7 +183,7 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
       const style = styles[i]!;
       const st = staged[i]!;
       for (const w of st.warnings) warnings.push(`panel ${i + 1}: ${w}`);
-      const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i), format === 'mobile' ? MOBILE_LETTER_BEAM : undefined);
+      const out = renderPanel(panel, st, rect, style, i, seedOf(ast.title?.value ?? '', i), format === 'mobile' || format === 'book' ? MOBILE_LETTER_BEAM : undefined);
       for (const w of out.warnings) warnings.push(`panel ${i + 1}: ${w}`);
       for (const d of out.defs) addDef(d);
       body.push(out.svg);
@@ -212,9 +222,28 @@ function renderWith(ast: Script, opts: RenderOptions, packs: PackSet): RenderRes
 }
 
 function formatOf(opts: RenderOptions, ast: Script): Format {
-  if (opts.format === undefined) return isFormat(ast.format?.value) ? ast.format.value : 'strip';
-  if (isFormat(opts.format)) return opts.format;
-  throw new Error(`unknown format '${String(opts.format)}': ${didYouMean(String(opts.format), FORMATS)}`);
+  const paged = ast.panels.find((p) => p.page);
+  if (opts.format === undefined) {
+    const h = isFormat(ast.format?.value) ? ast.format.value : undefined;
+    if (paged && h && h !== 'book') throw new Error(`the script has page lines, so it is a book; it can't be rendered as ${h}`);
+    return h ?? (paged ? 'book' : 'strip');
+  }
+  const f = formatName(String(opts.format));
+  if (!f) throw new Error(`unknown format '${String(opts.format)}': ${didYouMean(String(opts.format), FORMATS)}`);
+  if (paged && f !== 'book') {
+    const e = pageFormatError(paged.page!.loc, f);
+    throw new Error(`line ${e.line}:${e.col}: ${e.message} (fix: ${e.fix})`);
+  }
+  return f;
+}
+
+/** A script with `page` lines is a book; it can't be drawn as another format. */
+function pageFormatError(loc: { line: number; col: number; endCol: number }, f: string): Diagnostic {
+  return {
+    severity: 'error', line: loc.line, col: loc.col, endCol: loc.endCol, code: 'E-PAGE-FORMAT',
+    message: `this script has page lines, so it is a book; it can't be rendered as ${f}`,
+    fix: 'render it as book (drop the format option), or remove the page lines',
+  };
 }
 
 const TITLE_SPACING = 0.5;

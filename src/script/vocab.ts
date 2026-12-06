@@ -12,16 +12,24 @@ import { PALETTE_ROLES } from '../inker/style-types.ts';
 import { BUILTIN_PROP_NAMES } from '../props/library.ts';
 import type { PoseLayer, ShotAngle, ShotSize } from './ast.ts';
 
-export const KEYWORDS = ['title', 'style', 'format', 'use', 'character', 'pose', 'emotion', 'prop', 'panel'] as const;
+export const KEYWORDS = ['title', 'style', 'format', 'use', 'character', 'pose', 'emotion', 'prop', 'panel', 'page'] as const;
 /** Ids a character may not take, because panel lines start with them. */
 export const RESERVED = new Set<string>([...KEYWORDS, 'caption', 'sfx']);
 
 /**
- * Output formats (`format: vertical`): the classic horizontal strip and five social-media layouts.
- * The renderer owns the geometry (src/render/formats.ts); the parser only checks the name.
+ * Output formats (`format: vertical`): the classic horizontal strip, five social-media layouts and
+ * comic-book pages. The renderer owns the geometry (src/render/formats.ts); the parser only checks the name.
  */
-export const FORMATS = ['strip', 'vertical', 'square', 'mobile', 'carousel', 'story'] as const;
+export const FORMATS = ['strip', 'vertical', 'square', 'mobile', 'carousel', 'story', 'book'] as const;
 export type FormatName = (typeof FORMATS)[number];
+/** Other names a format answers to (`format: comic` is the book). */
+export const FORMAT_ALIASES: Readonly<Record<string, FormatName>> = { comic: 'book' };
+/** A format name or alias, as the canonical name; undefined when it is neither. */
+export function formatName(v: string): FormatName | undefined {
+  const id = v.trim().toLowerCase();
+  if ((FORMATS as readonly string[]).includes(id)) return id as FormatName;
+  return FORMAT_ALIASES[id];
+}
 
 export const SHOT_SIZES: readonly ShotSize[] = ['wide', 'medium', 'close-up', 'extreme close-up'];
 export const SHOT_ANGLES: readonly ShotAngle[] = ['low angle', 'high angle'];

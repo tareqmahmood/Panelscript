@@ -1,0 +1,34 @@
+title: The Last Cookie
+format: book
+
+character diego: average, broad, skin tan, locs, moustache, palette red
+
+page: Chapter I: The Discovery
+
+panel wide: kitchen, night
+  caption: "11:58 PM. The house is asleep."
+  diego (standing, facing right, curious): "Just a glass of water..."
+
+panel close-up: diego (looking right, surprised)
+  diego thinks: "Is that... a cookie?"
+
+panel medium: kitchen, night
+  diego (pointing, facing right, joyful)
+  sfx: "creak" near diego
+
+panel close-up: mia (looking left, smug)
+  mia: "Mine."
+
+page: Chapter II: Negotiations
+
+panel medium: kitchen, night
+  diego (shrugging, facing right, embarrassed 0.6, amused 0.4): "We could split it?"
+  mia (arms crossed, facing left, smug): "Cookies don't split. They crumble."
+
+panel wide: kitchen, night
+  mia (standing, facing left, neutral)
+  diego (standing, facing right, worried): "Then we crumble it together."
+  caption: "Forty minutes of diplomacy later..."
+
+panel close-up: mia (looking front, joyful)
+  mia: "Deal. You get the crumbs."

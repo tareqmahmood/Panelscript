@@ -1,7 +1,7 @@
 // Dev only: render every examples/*.panel to out/examples/<name>.svg and .png, printing
 // diagnostics and warnings. Usage: node scripts/render-examples.ts [name ...] [--style x] [--width n]
-// [--format strip|vertical|square|mobile|carousel|story|all]. A format other than strip adds a suffix
-// (`name-vertical.png`); a carousel also writes each slide (`name-carousel-1.png`, ...).
+// [--format strip|vertical|square|mobile|carousel|story|book|all]. A format other than strip adds a suffix
+// (`name-vertical.png`); a carousel (or a book) also writes each slide (page): `name-carousel-1.png`, ...
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 import { FORMATS, renderScript } from '../src/index.ts';
@@ -39,7 +39,7 @@ for (const f of files) {
         new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: true }, background: 'white' }).render().asPng();
       writeFileSync(`${outDir}/${name}${suffix}.svg`, r.svg);
       writeFileSync(`${outDir}/${name}${suffix}.png`, toPng(r.svg));
-      if (r.format === 'carousel')
+      if (r.format === 'carousel' || (r.format === 'book' && r.svgs.length > 1))
         r.svgs.forEach((svg, i) => {
           writeFileSync(`${outDir}/${name}${suffix}-${i + 1}.svg`, svg);
           writeFileSync(`${outDir}/${name}${suffix}-${i + 1}.png`, toPng(svg));

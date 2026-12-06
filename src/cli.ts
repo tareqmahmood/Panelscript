@@ -9,7 +9,7 @@
  * the engine skipped) as `file: warning message`. Exits 1 when the script has errors.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { FORMATS, renderScript } from './index.ts';
+import { FORMATS, formatName, renderScript } from './index.ts';
 import type { Diagnostic, Format } from './index.ts';
 import { didYouMean } from './script/diag.ts';
 
@@ -21,8 +21,9 @@ const USAGE = `panelscript ${VERSION}: comics written as code
 Usage:
   panelscript render <file.panel> [-o out.svg] [--style <id>] [--width <px>] [--format <f>]
       Render the script to SVG (default: <file>.svg next to the script) and print diagnostics.
-      --format: ${FORMATS.join(', ')} (overrides the script's format: line). A carousel
-      writes one file per slide: out-1.svg, out-2.svg, ...
+      --format: ${FORMATS.join(', ')} (overrides the script's format: line; comic = book).
+      A carousel writes one file per slide, a book one per page: out-1.svg, out-2.svg, ...
+      A script with page lines is a book.
   panelscript check <file.panel> [--style <id>]
       Print diagnostics and render warnings only; write nothing.
 
@@ -66,8 +67,9 @@ function parseArgs(argv: string[]): Args {
     else if (t === '--style') a.style = value();
     else if (t === '--format') {
       const f = value();
-      if (!(FORMATS as readonly string[]).includes(f)) fail(`unknown format '${f}': ${didYouMean(f, FORMATS)}`);
-      a.format = f as Format;
+      const name = formatName(f);
+      if (!name) fail(`unknown format '${f}': ${didYouMean(f, FORMATS)}`);
+      a.format = name;
     }
     else if (t === '--width') {
       const w = Number(value());
@@ -118,15 +120,16 @@ function main(argv: string[]): number {
   if (a.cmd === 'render') {
     const out = a.out ?? a.file.replace(/\.panel$/i, '') + '.svg';
     const w = `${warnings} warning${warnings === 1 ? '' : 's'}`;
-    if (r.format === 'carousel') {
-      // one file per slide: out-1.svg, out-2.svg, ...
+    if (r.format === 'carousel' || r.format === 'book') {
+      // one file per slide or page: out-1.svg, out-2.svg, ...
       const stem = out.replace(/\.svg$/i, '');
       const names = r.svgs.map((svg, i) => {
         const name = `${stem}-${i + 1}.svg`;
         writeFileSync(name, svg);
         return name;
       });
-      console.error(`wrote ${names.join(', ')} (carousel, ${names.length} slide${names.length === 1 ? '' : 's'}, ${w})`);
+      const unit = r.format === 'book' ? 'page' : 'slide';
+      console.error(`wrote ${names.join(', ')} (${r.format}, ${names.length} ${unit}${names.length === 1 ? '' : 's'}, ${w})`);
     } else {
       writeFileSync(out, r.svg);
       const panels = (r.svg.match(/<svg x="/g) ?? []).length;

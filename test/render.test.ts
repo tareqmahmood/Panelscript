@@ -21,7 +21,8 @@ test('every example renders without throwing, one clipped viewport per panel', (
     assert.ok(r.svg.trimEnd().endsWith('</svg>'), f);
     assert.equal(r.diagnostics.filter((d) => d.severity === 'error').length, 0, f);
     const panels = (read(f).match(/^panel /gm) ?? []).length;
-    assert.equal((r.svg.match(/<svg x="/g) ?? []).length, panels, f);
+    // a book's contact sheet wraps each page in its own viewport too: count the pages' panels
+    assert.equal(r.svgs.reduce((n, s) => n + (s.match(/<svg x="/g) ?? []).length, 0), panels, f);
     assert.ok(!/clip-path=/.test(r.svg), `${f}: no clipPaths (resvg 2.6 can crash on them)`);
     assert.ok(!/NaN|undefined|Infinity/.test(r.svg), `${f}: no NaN/undefined in the SVG`);
   }

@@ -4,7 +4,7 @@
  * in the script is known. Never throws on bad input.
  */
 import type {
-  BalloonKind, Beat, CharacterBeat, CharacterDef, Diagnostic, EmotionBlock, Field, Loc, Panel, PoseBlock,
+  BalloonKind, Beat, CharacterBeat, CharacterDef, Diagnostic, EmotionBlock, Field, Loc, PageBreak, Panel, PoseBlock,
   PropBeat, PropDef, Script, ShotAngle, ShotSize, StyleBlock, Token, Words,
 } from './ast.ts';
 import { Diags, didYouMean, locAt, suggest } from './diag.ts';
@@ -12,7 +12,7 @@ import { findTop, IDENT, NUMBER, splitItems, splitLines, words } from './lines.t
 import type { SrcLine, Tok } from './lines.ts';
 import { resolve } from './resolve.ts';
 import type { Pack } from '../packs/index.ts';
-import { BALLOON_VERBS, FORMATS, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
+import { BALLOON_VERBS, FORMATS, formatName, KEYWORDS, SHOT_ANGLES, SHOT_SIZES } from './vocab.ts';
 
 export interface ParseResult {
   ast: Script;
@@ -45,7 +45,7 @@ export function parse(text: string, opts: ParseOptions = {}): ParseResult {
 }
 
 const KEYWORD_SET = new Set<string>(KEYWORDS);
-const TOP_LINE = /^(title|style|format|use|character|pose|emotion|prop|panel)\b/i;
+const TOP_LINE = /^(title|style|format|use|character|pose|emotion|prop|panel|page)\b/i;
 
 class Pass1 {
   lines: SrcLine[];
@@ -53,6 +53,8 @@ class Pass1 {
   ast: Script;
   knownChars = new Set<string>();
   lastPanel: Panel | undefined;
+  /** A `page` line waiting for the panel it comes before. */
+  pendingPage: PageBreak | undefined;
 
   constructor(lines: SrcLine[], d: Diags, ast: Script) {
     this.lines = lines;
@@ -113,6 +115,14 @@ class Pass1 {
       i = j;
       this.top(L, kw, kids);
     }
+    if (this.pendingPage)
+      this.d.warn('W-EMPTY-PAGE', this.pendingPage.loc, 'this page line has no panels after it; it is ignored',
+        "remove it, or add 'panel <shot>:' lines after it");
+    const f = this.ast.format;
+    const paged = this.ast.panels.find((p) => p.page);
+    if (f && paged && f.value !== 'book')
+      this.d.error('E-PAGE-FORMAT', f.loc, `this script has page lines (line ${paged.page!.loc.line}), so it is a book; it can't be rendered as ${f.value}`,
+        "write 'format: book' (or leave format: out), or remove the page lines");
   }
 
   top(L: SrcLine, kw: string, kids: SrcLine[]): void {
@@ -127,10 +137,16 @@ class Pass1 {
     else if (kw === 'character') block = this.character(L);
     else if (kw === 'pose') block = this.pose(L);
     else if (kw === 'emotion') block = this.emotion(L);
+    else if (kw === 'page') this.page(L);
     else if (kw === 'panel') {
       const p = this.panel(L);
       for (const K of kids) {
         this.checkTab(K);
+        if (/^page\s*(:|$)/i.test(K.text)) {
+          this.d.error('E-UNEXPECTED-INDENT', this.whole(K), 'a page line starts a new page, so it is not part of a panel',
+            `remove the indentation: '${K.text}' at the start of the line, before the next panel`);
+          continue;
+        }
         const b = this.beat(K, K.text, 0);
         if (b) p.beats.push(b);
       }
@@ -206,12 +222,44 @@ class Pass1 {
       this.d.error('E-MISSING-FORMAT', this.at(L, c, c + 1), 'missing format name', `write one of: ${FORMATS.map((f) => `'format: ${f}'`).join(', ')}`);
       return;
     }
-    const id = v.toLowerCase();
-    if (!(FORMATS as readonly string[]).includes(id)) {
-      this.d.error('E-UNKNOWN-FORMAT', this.at(L, s, s + v.length), `'${v}' is not a format`, didYouMean(id, FORMATS));
+    const id = formatName(v);
+    if (!id) {
+      this.d.error('E-UNKNOWN-FORMAT', this.at(L, s, s + v.length), `'${v}' is not a format`, didYouMean(v.toLowerCase(), FORMATS));
       return;
     }
     this.ast.format = this.tok(L, id, s, s + v.length);
+  }
+
+  /** `page` or `page: <heading>`: the next panel starts a new page (format book). */
+  page(L: SrcLine): void {
+    const text = L.text;
+    const after = text.slice(4);
+    const lead = after.length - after.trimStart().length;
+    let title: Token | undefined;
+    if (after.trim()) {
+      let rest: string;
+      let s: number;
+      if (after.trimStart().startsWith(':')) {
+        const c = text.indexOf(':');
+        rest = text.slice(c + 1);
+        s = c + 1;
+      } else {
+        // `page Chapter II` without the colon: report it, then read it as the heading
+        rest = after;
+        s = 4;
+        this.d.error('E-MISSING-COLON', this.at(L, 4 + lead, text.length), "a page heading goes after a colon",
+          `write 'page: ${after.trim()}', or just 'page' for a page without a heading`);
+      }
+      const v = rest.trim();
+      const vs = s + (rest.length - rest.trimStart().length);
+      if (/^["“].*["”]$/.test(v) && v.length >= 2)
+        title = this.tok(L, v.slice(1, -1).trim(), vs + 1, vs + v.length - 1);
+      else if (v) title = this.tok(L, v, vs, vs + v.length);
+    }
+    if (this.pendingPage)
+      this.d.warn('W-EMPTY-PAGE', this.pendingPage.loc, 'this page has no panels: another page line follows it',
+        'remove one of the page lines, or put panels between them');
+    this.pendingPage = { ...(title && title.value ? { title } : {}), loc: this.whole(L) };
   }
 
   isIdent(L: SrcLine, v: string, s: number, what: string, example: string): boolean {
@@ -574,6 +622,10 @@ class Pass1 {
     }
     let headEnd = c;
     const p: Panel = { shot: { size: 'medium', loc: this.at(L, 0, 5) }, beats: [], loc: this.whole(L) };
+    if (this.pendingPage) {
+      p.page = this.pendingPage;
+      this.pendingPage = undefined;
+    }
     // optional (style <id>)
     const open = text.indexOf('(', 5);
     if (open >= 0 && open < c) {

@@ -54,11 +54,34 @@ comic will be posted:
 | `mobile` | the whole comic in one 1080 x 1350 (4:5) image, title on top (2 x 2 for four panels) | **the default choice for a single social post**: 4:5 is the tallest a phone feed shows (Instagram, X, LinkedIn) |
 | `carousel` | one 1080 x 1350 slide per panel, after a title card | Instagram and LinkedIn carousels |
 | `story` | 1080 x 1920, the top and bottom 250 px left empty for the app's UI | Instagram/TikTok stories |
+| `book` (or `comic`) | comic-book pages, 1080 x 1620 (2:3) each, one SVG per page; panels in a grid of rows | longer stories, chapters, anything "like a comic book" |
 
 When the user wants one image for a social post and names no platform, use `mobile`. The camera
 and balloons adapt to each format's panel shape; mobile's taller panels leave room to stack two
 balloons above the heads. Square, mobile and story (four or more panels) have small panels:
 keep those balloons to about 8 words, and prefer `medium` over `wide` for two speakers.
+
+**Multi-page stories (book).** Put a `page` line between panels to start a new page, or
+`page: Chapter II: The Crumble` to give the page a heading; `title:` heads page 1. A script with
+page lines is always a book (no `format:` line needed; another format is an error). Without page
+lines, `format: book` paginates six panels to a page. Write a page like a comic page: 4 to 6
+panels, open with a `wide` establishing shot (it gets its own row), let `close-up` reactions share
+a row (two or three across), and end the page on a beat that makes the reader turn it. A page
+of only one or two panels makes them very tall, so give every page at least three.
+```
+title: The Last Cookie
+page: Chapter I: The Discovery
+panel wide: kitchen, night
+  caption: "11:58 PM. The house is asleep."
+  diego (standing, curious): "Just a glass of water..."
+panel close-up: mia (looking left, smug)
+  mia: "Mine."
+
+page: Chapter II: Negotiations
+panel medium: kitchen, night
+  diego (shrugging): "We could split it?"
+  mia (arms crossed, smug): "Cookies don't split. They crumble."
+```
 
 **Characters.** `character <id>: <comma-separated words>`. Ids are lowercase words with `-`.
 - People: height, body shape, skin, hair (+ colour), face, head covering, clothes and
@@ -241,6 +264,7 @@ node ~/.panelscript/bin/panelscript.js render strip.panel -o strip.svg  # SVG + 
 node ~/.panelscript/bin/panelscript.js render strip.panel --style retro
 node ~/.panelscript/bin/panelscript.js render strip.panel --format vertical  # overrides format:
 node ~/.panelscript/bin/panelscript.js render strip.panel --format carousel  # strip-1.svg, strip-2.svg, ...
+node ~/.panelscript/bin/panelscript.js render story.panel                    # a book: story-1.svg, story-2.svg, one per page
 node ~/.panelscript/scripts/render.ts strip.svg                         # -> strip.png, to look at
 ```
 The PNG step needs Node 22.18 or later. Write the user's `.panel` and image files in their
@@ -248,13 +272,13 @@ working folder, not in `~/.panelscript`.
 
 `--width <px>` (or `width` in the API) only scales the picture: the strip is always laid out at
 1200 (the social formats at their own base size, 1080 px out) and the SVG is scaled, so every
-width shows the same layout, balloons and tails. For a carousel, look at every slide.
+width shows the same layout, balloons and tails. For a carousel or a book, look at every slide or page.
 
 Or use the API:
 ```ts
 import { renderScript } from '/home/you/.panelscript/dist/panelscript.js';   // absolute path; ~ doesn't work in imports
 const { svg, diagnostics, warnings } = renderScript(text, { style: 'retro', width: 1200 });
-const { svgs } = renderScript(text, { format: 'carousel' });   // one SVG per slide; svg is a contact sheet
+const { svgs } = renderScript(text, { format: 'carousel' });   // one SVG per slide (or book page); svg is a contact sheet
 ```
 
 **Read the diagnostics.** Each one is

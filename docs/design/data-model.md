@@ -419,6 +419,7 @@ and dialogue lines don't change. Additions:
 
 ```
 title: ...            style: <name>            use: <pack>, <pack>
+format: strip|vertical|square|mobile|carousel|story|book   (comic = book)
 style <id> extends <id>:      line: weight 1.4, wobble 1.2 ...
 character <id>: <shorthand words>             (optional indented block)
 pose <id>[ for <rig|class>]: <layer>          (indented channel lines)
@@ -428,9 +429,30 @@ panel <shot> (style <id>): <setting>
   <char> (<poses>, <view>, <emotions>, holding <prop>): "dialogue"
   prop <id> [on <surface>], [near <char>], [facing left|right], [small|large|size <n>]
   prop <id> off
+page[: <heading>]                             (between panels: the next panel starts a page)
 ```
 
 Props are described in section 6a.
+
+**Pages (format book).** A `page` line at column 1, between panels, starts a new comic-book
+page; `page: Chapter II: The Crumble` also gives that page a heading (quotes optional). The
+`title:` heads page 1, above page 1's own heading. A script with page lines *is* a book: it
+renders as `book` without a `format:` line, and asking for another format (header, option,
+`--format`) is `E-PAGE-FORMAT`; pages are not converted to strips. Any script can be rendered as
+a book; without page lines it is paginated six panels to a page, evenly (7 panels: 4 + 3). A
+written page holds up to nine panels, then overflows onto a page without a heading.
+Diagnostics: `E-MISSING-COLON` (`page Chapter II`), `E-UNEXPECTED-INDENT` (a page line under a
+panel, or lines under a page line), `W-EMPTY-PAGE` (two page lines in a row, or one after the last
+panel). `page` is reserved (no character or prop of that name).
+
+A book page is 640 x 960 base units (2:3), 1080 x 1620 px out, 24 margins, the style's gutter.
+Each page's panels are split into rows of one to three by scoring every split: a panel has a
+preferred shape (wide ~1.9, medium ~0.95, close-up ~0.8, wider with more people), rows get
+heights so every panel is off its shape by the same factor (so rows fill the page exactly), and
+the score is that factor's distance from 1 plus page rules (a wide shot wants its own row, a
+two-shot does not want a third of a row, at most four tiers). Panels of similar shape share a row
+equally; a wide shot beside a close-up gets more of it. `RenderResult.svgs` holds the pages,
+`svg` a contact sheet; books of two or more pages get page numbers.
 
 View words go in the same parenthetical as poses: `facing left`, `profile right`, `back`,
 `turn 30`, `looking at rex`, `head turn -40`. The parser classifies each comma item by

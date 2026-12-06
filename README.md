@@ -112,6 +112,7 @@ One script, laid out for where it's posted: `format: mobile` in the script, or
 - `mobile` – the whole comic in one 1080 × 1350 (4:5) image, the tallest a phone feed shows: the best single-image social post
 - `carousel` – one 1080 × 1350 slide per panel, after a title card (`renderScript` returns `svgs`)
 - `story` – 1080 × 1920, with the top and bottom 250 px kept clear for the app's UI
+- `book` – comic-book pages (1080 × 1620, 2:3), one or many: `page: Chapter II` lines break pages
 
 The camera and the balloons adapt to each panel's shape.
 

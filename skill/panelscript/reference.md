@@ -9,7 +9,7 @@ can't draw yet, which are warnings.
 
 ## Script words
 
-- Top-level keywords: `title`, `style`, `format`, `use`, `character`, `pose`, `emotion`, `prop`, `panel` (panel lines: `caption`, `sfx`, `prop`)
+- Top-level keywords: `title`, `style`, `format`, `use`, `character`, `pose`, `emotion`, `prop`, `panel`, `page` (panel lines: `caption`, `sfx`, `prop`)
 - Shot sizes: `wide`, `medium`, `close-up`, `extreme close-up`; angles: `low angle`, `high angle` (`panel wide, low angle: park`)
 - Balloon verbs: `says` (speech), `thinks` (thought), `whispers` (whisper), `shouts` (shout); no verb = says
 - Views: `front`, `facing right`, `facing left`, `profile right`, `profile left`, `back right`, `back left`, `back`; aliases `back view` = `back`

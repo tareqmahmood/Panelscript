@@ -146,7 +146,16 @@ export type Beat = CharacterBeat | CaptionBeat | SfxBeat | PropBeat;
 export type ShotSize = 'wide' | 'medium' | 'close-up' | 'extreme close-up';
 export type ShotAngle = 'low angle' | 'high angle';
 
+/** A `page` / `page: <heading>` line before a panel: the panel starts a new page (format book). */
+export interface PageBreak {
+  /** The page's heading, if the line had one. */
+  title?: Token;
+  loc: Loc;
+}
+
 export interface Panel {
+  /** Set when a `page` line comes before this panel. Only the book format lays pages out. */
+  page?: PageBreak;
   shot: { size: ShotSize; angle?: ShotAngle; loc: Loc };
   style?: Token;
   setting?: Token;
@@ -159,7 +168,7 @@ export interface Panel {
 export interface Script {
   title?: Token;
   style?: Token;
-  /** `format: vertical`: the output layout (strip, vertical, square, mobile, carousel, story). */
+  /** `format: vertical`: the output layout (strip, vertical, square, mobile, carousel, story, book). */
   format?: Token;
   use: Token[];
   styles: StyleBlock[];

@@ -94,6 +94,9 @@ strip in `test/fixtures/`. `examples/` holds only the 6 strips that are actually
   (strip uses 0, so strip output is byte-identical). Review: `npm run render -- --format all`.
   Weak spot: square (and 4+ panel story) panels are ~250 base wide, so wide two-shots with two
   balloons get crowded.
+  book (`comic` alias): 640x960 base -> 1080x1620 pages; `page[: heading]` lines break pages and
+  make a script a book (another format is E-PAGE-FORMAT); no page lines -> 6 per page. Page grid
+  = scored row splits filling the page (`bookRows`); svgs = pages, svg = contact sheet.
   It can also panic on a rendered strip nested in another `<svg>`; place strips in a translated `<g>`.
 - Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 

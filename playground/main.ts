@@ -3,7 +3,7 @@
 // in the page, whatever a script's props contain.
 // Rendering is explicit (Render button or Ctrl/Cmd+Enter; also on load, gallery click and style
 // change): a render takes ~100 ms, so typing does no rendering work at all.
-// A carousel shows its slides in a row and downloads them as separate files.
+// A carousel shows its slides in a row and downloads them as separate files; so does a book its pages.
 import { FORMATS, renderScript, builtinStyles } from '../src/index.ts';
 import type { Diagnostic, Format } from '../src/index.ts';
 import { decodeScript, encodeScript } from './share.ts';
@@ -98,13 +98,13 @@ async function showSvg(svg: string, seq: number): Promise<boolean> {
   return true;
 }
 
-/** Show carousel slides in a row, once they have all decoded. */
-async function showSlides(svgs: string[], seq: number): Promise<boolean> {
+/** Show carousel slides (or book pages) in a row, once they have all decoded. */
+async function showSlides(svgs: string[], seq: number, unit = 'Slide'): Promise<boolean> {
   const urls = svgs.map((svg) => URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
   const imgs = urls.map((url, i) => {
     const img = new Image();
     img.src = url;
-    img.alt = `Slide ${i + 1} of ${urls.length}`;
+    img.alt = `${unit} ${i + 1} of ${urls.length}`;
     img.setAttribute('role', 'listitem');
     return img;
   });
@@ -167,11 +167,13 @@ async function render(): Promise<void> {
   let msg: string;
   if (!errors && svg) {
     lastSvg = svg;
-    lastSvgs = format === 'carousel' ? svgs : [svg];
+    // a carousel's slides and a book's pages are shown in a row and downloaded one file each
+    const many = (format === 'carousel' || format === 'book') && svgs.length > 1;
+    lastSvgs = many ? svgs : [svg];
     lastTitle = titleOf(text);
-    if (!(await (format === 'carousel' ? showSlides(svgs, seq) : showSvg(svg, seq)))) return;
+    if (!(await (many ? showSlides(svgs, seq, format === 'book' ? 'Page' : 'Slide') : showSvg(svg, seq)))) return;
     stripBox.classList.remove('stale');
-    msg = `Rendered in ${ms} ms${format === 'carousel' ? `: ${svgs.length} slides` : ''}`;
+    msg = `Rendered in ${ms} ms${many ? `: ${svgs.length} ${format === 'book' ? 'pages' : 'slides'}` : ''}`;
   } else if (!lastSvg && svg) {
     // No good render yet (e.g. a broken shared link): show the library's error sheet.
     if (!(await showSvg(svg, seq))) return;
@@ -425,8 +427,8 @@ void (async () => {
   }
   // On a phone the first render is the whole comic in one 4:5 image, and the picker says so.
   // Only when nothing chose a format: not the link's &format=, not the script's own format: line.
-  // Nothing is stored; changing the picker always wins.
-  if (!formatSel.value && isPhone() && !/^\s*format\s*:/m.test(editor.value)) {
+  // Nothing is stored; changing the picker always wins. A script with page lines is a book.
+  if (!formatSel.value && isPhone() && !/^\s*format\s*:/m.test(editor.value) && !/^page\b/m.test(editor.value)) {
     formatSel.value = 'mobile';
     phoneDefault = true;
   }

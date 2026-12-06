@@ -34,7 +34,10 @@ export function format(ast: Script): string {
   }
   if (run.length) blocks.push(run.join('\n'));
   for (const p of ast.props) blocks.push(`${propHeader(p)}: ${p.svg.value}`);
-  for (const p of ast.panels) blocks.push(panel(p));
+  for (const p of ast.panels) {
+    if (p.page) blocks.push(p.page.title ? `page: ${p.page.title.value}` : 'page');
+    blocks.push(panel(p));
+  }
   return blocks.length ? blocks.join('\n\n') + '\n' : '';
 }
 
