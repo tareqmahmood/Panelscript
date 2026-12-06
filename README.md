@@ -31,6 +31,8 @@ rest: staging, seating, who faces whom, camera framing, balloon placement and ta
 
 ![Who's Working](docs/img/whos-working.png)
 
+![All Green](docs/img/all-green.png)
+
 More scripts in [`examples/`](examples/).
 
 ## What's in it
