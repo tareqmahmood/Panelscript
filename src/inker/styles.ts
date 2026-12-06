@@ -42,7 +42,7 @@ const loose: StyleDef = {
       navy: '#1b1a19', denim: '#fffdf8', brown: '#1b1a19', brown2: '#1b1a19', dark: '#1b1a19', red: '#d1495b',
       sky1: '#fffdf8', sky2: '#fffdf8', sky3: '#fffdf8', sun: '#f4a259', hill: '#fffdf8', ground: '#fffdf8',
       wood: '#fffdf8', metal: '#1b1a19', leaf: '#fffdf8', trunk: '#fffdf8', lamp: '#f4d35e', blush: '#f28b82',
-      mouth: '#1b1a19',
+      mouth: '#7d2a2a',
     },
   },
   balloon: { roundness: 2 },
