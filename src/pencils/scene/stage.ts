@@ -41,6 +41,8 @@ export interface CharPlan {
   look?: { toward?: 'left' | 'right' | 'front' | 'up' | 'down'; target?: string };
   /** Built-in emotions with weights. */
   emotions: [string, number][];
+  /** Face values on top of the blend (`wide 1`, `blush 0.8`). */
+  face?: Record<string, number>;
   pointAt?: string;
   speaks: boolean;
 }
@@ -350,6 +352,7 @@ export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<st
         lookAt,
         target,
         emotions: c.emotions.length ? c.emotions : [['neutral', 1]],
+        face: c.face,
         eyes: opts.eyes,
         limbScale: opts.limbScale,
       };

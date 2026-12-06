@@ -48,6 +48,8 @@ export interface Env {
   margin: number;
   size: number;
   faces: { id: string; box: Box }[];
+  /** Head silhouettes; `solid` when small enough in the panel to be kept clear entirely. */
+  heads: { id: string; head: Head; solid: boolean }[];
   avoid: Box[];
   items: Item[];
 }
@@ -73,8 +75,51 @@ function segsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
   return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
+/**
+ * The head silhouette (hair included) estimated from the anchors: from headTop (top of the hair
+ * or bun) down past the mouth, at least as wide as the features. The faceBox alone covers only
+ * eyes and mouth, so a tail stopped at its edge would end inside hair or a cheek.
+ */
+export interface Head { cx: number; cy: number; rx: number; ry: number }
+
+export function headOf(sp: Speaker, size: number): Head {
+  const top = sp.headTop[1];
+  const fb = sp.faceBox;
+  let bottom: number;
+  if (fb) bottom = Math.max(fb.y + fb.h, sp.mouth[1]);
+  else bottom = sp.mouth[1] > top + size * 0.5 ? sp.mouth[1] : top + size * 2;
+  bottom += (bottom - top) * 0.12;
+  const ry = Math.max(size * 0.6, (bottom - top) / 2);
+  const cx = fb ? (sp.headTop[0] + fb.x + fb.w / 2) / 2 : sp.headTop[0];
+  const rx = Math.max(ry * 0.9, fb ? fb.w * 0.52 + Math.abs(cx - (fb.x + fb.w / 2)) : 0);
+  return { cx, cy: top + ry, rx, ry };
+}
+
+const inHead = (h: Head, p: Pt, m = 0): boolean => ((p[0] - h.cx) / (h.rx + m)) ** 2 + ((p[1] - h.cy) / (h.ry + m)) ** 2 < 1;
+
+/** Distance from p (inside the head ellipse inflated by m) along -d until it leaves it; 0 if outside. */
+function exitHead(h: Head, p: Pt, d: Pt, m: number): number {
+  if (!inHead(h, p, m)) return 0;
+  const ax = h.rx + m, ay = h.ry + m;
+  const ox = (p[0] - h.cx) / ax, oy = (p[1] - h.cy) / ay;
+  const vx = -d[0] / ax, vy = -d[1] / ay;
+  const a = vx * vx + vy * vy;
+  const b = 2 * (ox * vx + oy * vy);
+  const c = ox * ox + oy * oy - 1;
+  return (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+}
+
+function headSamples(h: Head, n = 20): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    out.push([h.cx + h.rx * Math.cos(a), h.cy + h.ry * Math.sin(a)]);
+  }
+  return out;
+}
+
 /** Where the tail of a body aimed at a speaker starts and stops. */
-export function tailFor(sp: Speaker, body: Body, size: number): TailGeom & { L: number; target: Pt } {
+export function tailFor(sp: Speaker, body: Body, size: number): TailGeom & { L: number; target: Pt; headExit: number } {
   const T = sp.mouthVisible ? sp.mouth : sp.headTop;
   const c: Pt = [body.cx, body.cy];
   const dist = len(sub(T, c)) || 1;
@@ -94,11 +139,14 @@ export function tailFor(sp: Speaker, body: Body, size: number): TailGeom & { L: 
   } else {
     stop = sp.mouthVisible ? size * 0.8 : size * 0.45;
   }
+  // Never into the hair or across a cheek: stop short of the whole head silhouette.
+  const headExit = sp.mouthVisible ? exitHead(headOf(sp, size), T, d, 0) : 0;
+  stop = Math.max(stop, exitHead(headOf(sp, size), T, d, size * 0.4) + size * 0.2);
   const r = radiusAt(body, d[0], d[1]);
   stop = Math.min(stop, Math.max(0, dist - r - 4));
   const tip: Pt = [T[0] - d[0] * stop, T[1] - d[1] * stop];
   const base: Pt = [c[0] + d[0] * r, c[1] + d[1] * r];
-  return { base, tip, L: dist - stop - r, target: T };
+  return { base, tip, L: dist - stop - r, target: T, headExit };
 }
 
 function makeBody(it: Item, v: Variant, cx: number, cy: number): Body {
@@ -125,7 +173,16 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
     const d = boxIntrusion(body, a, s * 0.25);
     if (d > 0) hard += 1 + 10 * d;
   }
-  let tail: (TailGeom & { L: number; target: Pt }) | null = null;
+  for (const h of env.heads) {
+    let hits = 0;
+    for (const q of headSamples(h.head)) if (bodyNorm(body, q, s * 0.3) < 1) hits++;
+    if (inHead(h.head, [cx, cy])) hits += 20;
+    if (hits) {
+      if (h.solid) hard += 0.5 + hits * 0.1;
+      else soft += 12 * hits;
+    }
+  }
+  let tail: (TailGeom & { L: number; target: Pt; headExit: number }) | null = null;
   const sp = it.speaker;
   const tailed = sp && it.link < 0 && it.kind !== 'caption' && it.kind !== 'sfx';
   if (tailed && sp) {
@@ -134,6 +191,9 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
     const Lmin = s * (it.kind === 'thought' ? 2.4 : 1.3);
     const Lgood = s * (it.kind === 'thought' ? 4 : 3);
     soft += L < Lmin ? 8 * (Lmin - L) : 0.9 * Math.max(0, L - Lgood) + 0.12 * L;
+    // Approach from the face side: if the head lies between balloon and mouth, the tail would
+    // end at the back of the head.
+    soft += 1.6 * tail.headExit;
     // Tails that point up out of the top of a balloon read badly.
     soft += 1.5 * Math.max(0, tail.base[1] - tail.tip[1]);
     // The speaker's own body must not sit inside the balloon (back views have no face box).
@@ -143,6 +203,17 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
     for (const f of env.faces) {
       if (f.id === sp.id) continue;
       if (samples.some((p) => inBox(p, f.box))) hard += 1;
+    }
+    for (const h of env.heads) {
+      if (h.id === sp.id) continue;
+      if (samples.some((p) => inHead(h.head, p))) hard += 1;
+    }
+    // A tail dropping straight down onto the top of the head reads as pointing at the hair:
+    // prefer approaching the mouth from the side.
+    if (sp.mouthVisible) {
+      const d = norm(sub(tail.tip, tail.base));
+      const above = tail.base[1] < sp.headTop[1];
+      if (above && Math.abs(d[0]) < 0.45) soft += 70 * (0.45 - Math.abs(d[0])) / 0.45;
     }
   }
   if (sp && it.kind !== 'caption' && it.kind !== 'sfx') {
@@ -165,8 +236,9 @@ export function evaluate(env: Env, placed: readonly Placement[], it: Item, v: Va
     const dy = (cy - v.B) - (pb.cy - pb.B);
     if (dy < gapOrder) {
       soft += w * 7 * (gapOrder - dy);
-      if (cx < pb.cx - Math.min(pb.A, v.A) * 0.3) soft += w * 250;
     }
+    // Same row or higher, and to the left: read first. Only clearly lower is safe on the left.
+    if (cx < pb.cx - Math.min(pb.A, v.A) * 0.3 && cy - v.B < pb.cy) soft += w * 450;
     // Tail crossings.
     if (tail) {
       for (const q of segSamples(tail.base, tail.tip, 8, 0.15, 1)) if (bodyNorm(pb, q, 2) < 1) { hard += 1; break; }
@@ -246,7 +318,7 @@ interface State {
  * Small deterministic beam search: items in reading order, each tried at every candidate
  * position and wrap variant; the best few partial layouts survive to the next item.
  */
-export function search(env: Env, beam = 6, perState = 6): Placement[] {
+export function search(env: Env, beam = 8, perState = 8): Placement[] {
   const step = Math.max(6, Math.min(14, Math.min(env.W, env.H) / 26));
   let states: State[] = [{ placed: [], score: 0 }];
   for (const it of env.items) {

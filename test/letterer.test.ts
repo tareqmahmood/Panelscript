@@ -119,7 +119,7 @@ test('every balloon kind renders; linked balloons get a connector and no second 
   assert.ok(three.prims.filter((p) => p.id?.includes('.dash')).length > 10, 'whisper dashes');
   const linked = run(CASES.linked!);
   assert.ok(linked.prims.some((p) => p.id === 'letter.1.link'));
-  assert.equal(linked.prims[0]!.id, 'letter.1.link', 'connector drawn under the balloons');
+  assert.ok(linked.prims[0]!.id!.startsWith('letter.1.link'), 'connector drawn under the balloons');
 });
 
 test('glyphs are paths placed with <use>, defined once', () => {

@@ -3,7 +3,7 @@ import { ellipsePts, tube } from '../core/geom.ts';
 import type { Prim } from '../core/prim.ts';
 import { seedOf } from '../core/prng.ts';
 import type { BuildOptions, CharacterAnchors, CharacterSpec, ColorRole, Vec3 } from './types.ts';
-import { blend } from './emotions.ts';
+import { blend, withFace } from './emotions.ts';
 import { composePose, dirOf } from './poses.ts';
 import type { LimbPose } from './poses.ts';
 import { humanRig, proportionsOf, restOf, boneLength } from './rig.ts';
@@ -40,7 +40,7 @@ const mirrorPt = (p: Pt): Pt => [-p[0], p[1]];
 export function buildCharacter(spec: CharacterSpec, opts: BuildOptions = {}): BuiltCharacter {
   for (const part of spec.parts ?? []) if (!PARTS[part.kind]) unknown('part', part.kind, Object.keys(PARTS));
   const pose = composePose(opts.poses ?? ['standing']);
-  const params = blend(opts.emotions ?? [['neutral', 1]]);
+  const params = withFace(blend(opts.emotions ?? [['neutral', 1]]), opts.face);
   const pointing = !!pose.limbs['forelimb.primary']?.aim;
   const yaw = resolveYaw({ view: opts.view, yaw: opts.yaw, target: opts.target, lookAt: opts.lookAt, pointing });
   // Facing left is facing right mirrored: build at |yaw| and flip x.

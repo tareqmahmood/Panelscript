@@ -3,7 +3,7 @@
  * mention, and one PanelPlan per panel (filtered poses, built-in emotions, look and view).
  * Everything the engine can't draw yet becomes a warning, never an exception.
  */
-import { CAST, EMOTIONS, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
+import { CAST, EMOTIONS, FACE_PARAM_NAMES, POSES, parseSetting, specFromShorthand } from '../pencils/index.ts';
 import type { CastEntry, CharPlan, Setting } from '../pencils/index.ts';
 import type { CharacterBeat, EmotionBlock, Panel, Script } from '../script/index.ts';
 
@@ -28,13 +28,21 @@ function beatsOf(p: Panel): CharacterBeat[] {
   return out;
 }
 
-/** Expand script emotions (`emotion sheepish: mix embarrassed 0.6, amused 0.4`) into built-ins. */
+const isFace = (k: string): boolean => (FACE_PARAM_NAMES as readonly string[]).includes(k);
+
+interface Expanded {
+  emotions: [string, number][];
+  /** Face values set by emotion blocks (`blush: 0.8`), scaled by the emotion's weight. */
+  face: Record<string, number>;
+}
+
+/** Expand script emotions (`emotion sheepish: mix embarrassed 0.6, amused 0.4`) into built-ins plus face values. */
 function emotionExpander(blocks: readonly EmotionBlock[], warn: (m: string) => void) {
   const byId = new Map(blocks.map((b) => [b.id.value, b]));
   const warned = new Set<string>();
-  const expand = (name: string, w: number, depth: number, out: [string, number][]): void => {
+  const expand = (name: string, w: number, depth: number, out: Expanded): void => {
     if (EMOTIONS[name]) {
-      out.push([name, w]);
+      out.emotions.push([name, w]);
       return;
     }
     const b = byId.get(name);
@@ -44,14 +52,20 @@ function emotionExpander(blocks: readonly EmotionBlock[], warn: (m: string) => v
       const [n, v] = it.words;
       if (n) expand(n, w * (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : 1), depth + 1, out);
     }
-    const extra = b.fields.filter((f) => f.key !== 'mix').map((f) => f.key);
-    if (extra.length && !warned.has(name)) {
+    const skipped: string[] = [];
+    for (const f of b.fields) {
+      if (f.key === 'mix') continue;
+      const v = Number(f.items[0]?.words[0]);
+      if (isFace(f.key) && Number.isFinite(v)) out.face[f.key] = v * Math.min(1, w);
+      else skipped.push(f.key);
+    }
+    if (skipped.length && !warned.has(name)) {
       warned.add(name);
-      warn(`emotion '${name}': ${extra.join(', ')} isn't applied yet (only 'mix' is); the mix is used`);
+      warn(`emotion '${name}': ${skipped.join(', ')} isn't drawn yet (emanata come later); skipped`);
     }
   };
-  return (name: string, w: number): [string, number][] => {
-    const out: [string, number][] = [];
+  return (name: string, w: number): Expanded => {
+    const out: Expanded = { emotions: [], face: {} };
     expand(name, w, 0, out);
     return out;
   };
@@ -123,12 +137,17 @@ export function planScript(ast: Script): Plan {
             warnOnce(`pose '${it.name}' is defined in the script but custom poses aren't drawn yet; skipped`);
           } // planned poses: the parser already warned (they render as standing)
         } else if (it.kind === 'view') c.view = it.name;
-        else if (it.kind === 'emotion') c.emotions.push(...emotionsOf(it.name, it.weight ?? 1));
+        else if (it.kind === 'emotion') {
+          const x = emotionsOf(it.name, it.weight ?? 1);
+          c.emotions.push(...x.emotions);
+          if (Object.keys(x.face).length) c.face = { ...c.face, ...x.face };
+        }
         else if (it.kind === 'look') c.look = { toward: it.toward, target: it.target?.value };
         else if (it.kind === 'raw') {
           if (it.channel === 'turn') c.yaw = it.value;
           else if (it.channel === 'head turn') c.headYaw = it.value;
-          else warnOnce(`panel ${pi + 1}: '${it.channel} ${it.value}' isn't applied yet (raw face and emanata channels come later); skipped`);
+          else if (isFace(it.channel)) c.face = { ...c.face, [it.channel]: it.value };
+          else warnOnce(`panel ${pi + 1}: '${it.channel} ${it.value}' isn't drawn yet (emanata like steam and tears come later); skipped`);
         }
       }
       const key = `${setting.key}#${id}`;

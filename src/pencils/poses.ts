@@ -77,7 +77,7 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
         upper: a(14, 7),
         lower: a(82, -78),
         hand: 'fist',
-        side: { near: { upper: -14, lower: 82 }, far: { upper: 24, lower: 252 }, farHandFront: true },
+        side: { near: { upper: -14, lower: 82 }, far: { upper: 54, lower: 260 }, farHandFront: true },
       },
     },
   },

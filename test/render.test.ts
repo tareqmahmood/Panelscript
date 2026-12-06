@@ -79,3 +79,13 @@ test('renderAst falls back for characters missing from the AST cast', () => {
   assert.ok(r.svg.includes('panel-1-zed'));
   assert.ok(r.warnings.some((w) => w.includes("'zed' has no definition")));
 });
+
+test('raw face values and emotion-block face fields reach the drawing', () => {
+  const base = 'character mia: short, messy bun, palette teal\npanel close-up: mia (worried)\n';
+  const a = renderScript(base).svg;
+  const b = renderScript(base.replace('(worried)', '(worried, wide 1, blush 0.9)'));
+  assert.notEqual(a, b.svg);
+  assert.ok(!b.warnings.some((w) => w.includes('wide')), b.warnings.join('\n'));
+  const r = renderScript(read('deadline.panel'));
+  assert.ok(!r.warnings.some((w) => w.includes("'sheepish'")), 'blush field is applied, not warned');
+});

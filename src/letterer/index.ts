@@ -12,10 +12,10 @@ import { fmt } from '../inker/stroke.ts';
 import type { GlyphRef } from './font.ts';
 import { glyphDef, glyphId } from './font.ts';
 import type { Env, Item, Placement, Variant } from './place.ts';
-import { search } from './place.ts';
+import { headOf, search } from './place.ts';
 import type { Body } from './shapes.ts';
 import {
-  burstPts, cloudPts, dashes, fitSuperellipse, mergeTail, outlinePrim, radiusAt, rectPtsDense, resampleClosed,
+  burstPts, cloudPts, dashes, fitSuperellipse, mergeTail, outlinePrim, outlinePrims, radiusAt, rectPtsDense, resampleClosed,
   superellipsePts,
 } from './shapes.ts';
 import type { TextLayout, Word } from './text.ts';
@@ -160,6 +160,9 @@ function balloonPrims(p: Placement, it: Item, style: ResolvedStyle, seed: number
   const id = `letter.${it.req.order}.${it.kind}`;
   const tailKind = style.balloon.tail;
   const tip = p.tail?.tip ?? null;
+  const brush = style.line.tool === 'brush';
+  const ring = (pts: Pt[], o: { weight: number; seed: number; id: string; fill?: string }, sharp: Pt[] = []): Prim[] =>
+    outlinePrims(pts, { fill: o.fill ?? fill, weight: o.weight, seed: o.seed, id: o.id, brush, lineW: style.line.weight }, sharp);
   const L = p.tail ? len(sub(p.tail.tip, p.tail.base)) : 0;
   switch (it.kind) {
     case 'speech':
@@ -169,7 +172,7 @@ function balloonPrims(p: Placement, it: Item, style: ResolvedStyle, seed: number
         const bw = tailWidth(L, size, b) * (tailKind === 'wedge' ? 1.3 : 1);
         pts = mergeTail(pts, c, tip, bw, tailKind === 'curved');
       }
-      if (it.kind === 'speech') return [outlinePrim(pts, { fill, weight: wt, seed, id })];
+      if (it.kind === 'speech') return ring(pts, { weight: wt, seed, id }, tip ? [tip] : []);
       const out: Prim[] = [outlinePrim(pts, { fill, weight: wt, seed, id }, 'fill')];
       dashes(pts, size * 0.5, size * 0.38).forEach((d, i) => {
         out.push(prim('line', d, { weight: wt * 0.85, seed: seed + 1 + i, presampled: true, smooth: false, closed: false, id: `${id}.dash${i}` }));
@@ -179,20 +182,21 @@ function balloonPrims(p: Placement, it: Item, style: ResolvedStyle, seed: number
     case 'thought': {
       const bump = Math.min(9, Math.max(4, size * 0.42));
       const pts = cloudPts(b.cx, b.cy, b.iA, b.iB, bump, seed);
-      const out: Prim[] = [outlinePrim(pts, { fill, weight: wt, seed, id })];
+      const out: Prim[] = ring(pts, { weight: wt, seed, id });
       if (p.tail) {
         // Trail of shrinking bubbles from the cloud towards the head.
         const d = norm(sub(p.tail.tip, p.tail.base));
         const n = L > size * 2.4 ? 3 : 2;
-        const r0 = Math.min(bump * 1.1, Math.max(size * 0.36, L / (n * 2.4)));
+        const r0 = Math.min(bump * 1.5, Math.max(size * 0.48, L / (n * 2.3)));
         let at = 2;
         for (let i = 0; i < n; i++) {
           const r = r0 * [1, 0.68, 0.46][i]!;
           const gap = Math.max(1.5, (L - r0 * 2 * (1 + 0.68 + (n === 3 ? 0.46 : 0))) / n);
           at += gap * (i === 0 ? 0.6 : 1) + r;
+          if (i > 0 && at + r > L + 1) break; // never into the head
           const q: Pt = [p.tail.base[0] + d[0] * at, p.tail.base[1] + d[1] * at];
           const circ = resampleClosed(superellipsePts(q[0], q[1], r, r * 0.9, 2), 1.5);
-          out.push(outlinePrim(circ, { fill, weight: wt * 0.8, seed: seed + 7 + i, id: `${id}.bubble${i}` }));
+          out.push(...ring(circ, { weight: wt * 0.8, seed: seed + 7 + i, id: `${id}.bubble${i}` }));
           at += r;
         }
       }
@@ -200,25 +204,24 @@ function balloonPrims(p: Placement, it: Item, style: ResolvedStyle, seed: number
     }
     case 'shout': {
       const spike = size * 0.55 + 3;
-      return [outlinePrim(burstPts(b.cx, b.cy, b.iA, b.iB, spike, seed, tip), { fill, weight: wt * 1.15, seed, id })];
+      return ring(burstPts(b.cx, b.cy, b.iA, b.iB, spike, seed, tip), { weight: wt * 1.15, seed, id }, tip ? [tip] : []);
     }
     case 'caption':
-      return [outlinePrim(rectPtsDense(b.cx - b.A, b.cy - b.B, b.A * 2, b.B * 2), { fill: 'lamp', weight: wt, seed, id })];
+      return ring(rectPtsDense(b.cx - b.A, b.cy - b.B, b.A * 2, b.B * 2), { fill: 'lamp', weight: wt, seed, id });
     case 'sfx':
       return [];
   }
 }
 
 /** A short neck between two balloons of the same speaker, drawn under both. */
-function connector(a: Body, b: Body, size: number, seed: number, id: string): Prim {
+function connector(a: Body, b: Body, size: number, seed: number, id: string, style: ResolvedStyle): Prim[] {
   const d = norm(sub([b.cx, b.cy], [a.cx, a.cy]));
   const ra = radiusAt(a, d[0], d[1]);
   const rb = radiusAt(b, -d[0], -d[1]);
   const p0: Pt = [a.cx + d[0] * (ra - size * 0.8), a.cy + d[1] * (ra - size * 0.8)];
   const p1: Pt = [b.cx - d[0] * (rb - size * 0.8), b.cy - d[1] * (rb - size * 0.8)];
-  return prim('shape', resampleClosed(tube([p0, p1], size * 0.6, 6)), {
-    role: 'white', weight: 0.8, seed, presampled: true, smooth: false, id,
-  });
+  const o = { fill: style.balloon.fill, weight: 0.8 * style.balloon.borderScale, seed, id, brush: style.line.tool === 'brush', lineW: style.line.weight };
+  return outlinePrims(resampleClosed(tube([p0, p1], size * 0.6, 6)), o);
 }
 
 export function letter(input: LetterInput): LetterOutput {
@@ -247,6 +250,11 @@ export function letter(input: LetterInput): LetterOutput {
     margin: Math.max(6, style.type.size * 0.5),
     size: style.type.size,
     faces: Object.values(input.speakers).filter((s) => s.faceBox).map((s) => ({ id: s.id, box: s.faceBox! })),
+    heads: Object.values(input.speakers).map((s) => {
+      const head = headOf(s, style.type.size);
+      // Close-ups: a head filling much of the panel can't be kept clear, only preferred.
+      return { id: s.id, head, solid: Math.PI * head.rx * head.ry < 0.08 * W * H };
+    }),
     avoid: [...(input.avoid ?? [])],
     items,
   };
@@ -300,7 +308,7 @@ export function letter(input: LetterInput): LetterOutput {
     }
     if (it.link >= 0) {
       const prev = best.find((q) => q.item === it.link);
-      if (prev) connectors.push(connector(prev.body, p.body, p.v.size, seed + 99, `letter.${it.req.order}.link`));
+      if (prev) connectors.push(...connector(prev.body, p.body, p.v.size, seed + 99, `letter.${it.req.order}.link`, style));
     }
     prims.push(...balloonPrims(p, it, style, seed));
     const b = p.body;

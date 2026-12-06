@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seedOf } from '../src/core/prng.ts';
-import { buildCharacter, MIA, REX, VIEW_NAMES, blend, composePose, EMOTIONS, resolveYaw } from '../src/pencils/index.ts';
+import { buildCharacter, MIA, REX, VIEW_NAMES, blend, composePose, EMOTIONS, resolveYaw, withFace } from '../src/pencils/index.ts';
 import type { BuildOptions, CharacterSpec } from '../src/pencils/index.ts';
 
 const ids = (spec: CharacterSpec, o: BuildOptions) => buildCharacter(spec, o).prims.map((p) => p.id!);
@@ -152,4 +152,43 @@ test('sitting puts the hips at the seat; Mia is shorter than Rex', () => {
   const leg = sit.prims.find((p) => p.id === 'mia.leg.L')!;
   const top = Math.min(...leg.pts.map((q) => q[1]));
   assert.ok(top > -52 && top < -40, `hip near the seat: ${top}`);
+});
+
+test('face overrides set clamped values on top of the blend', () => {
+  const p = withFace(blend([['neutral', 1]]), { blush: 0.8, wide: 3, nope: 1 });
+  assert.equal(p.blush, 0.8);
+  assert.equal(p.wide, 1);
+  const plain = buildCharacter(MIA, {}).prims.map((q) => q.id);
+  const blushed = buildCharacter(MIA, { face: { blush: 0.8 } }).prims.map((q) => q.id);
+  assert.ok(!plain.some((id) => id?.includes('blush')) && blushed.some((id) => id?.includes('blush')));
+});
+
+test('brows draw over the hair cap so a fringe never hides them', () => {
+  for (const spec of [MIA, REX]) {
+    const ids = buildCharacter(spec, { view: 'facing right', emotions: [['horrified', 1]] }).prims.map((q) => q.id!);
+    const cap = ids.indexOf(`${spec.id}.hair.cap`);
+    const brow = ids.findIndex((id) => id.includes('face.brow'));
+    assert.ok(cap >= 0 && brow > cap, `${spec.id}: brow after hair`);
+  }
+});
+
+test('horrified mixed with amused gives a teeth grimace, not a smile', () => {
+  const ids = buildCharacter(MIA, { view: 'facing right', emotions: [['horrified', 0.6], ['amused', 0.4]] }).prims.map((q) => q.id!);
+  assert.ok(ids.includes('mia.face.teeth'));
+  assert.ok(!ids.includes('mia.face.tongue'));
+});
+
+test('arms crossed in profile: the far hand stays in front of the back', () => {
+  for (const spec of [MIA, REX])
+    for (const view of ['profile right', 'profile left'] as const) {
+      const b = buildCharacter(spec, { poses: ['arms crossed'], view });
+      const torso = b.prims.find((p) => p.id === `${spec.id}.torso`)!;
+      const xs = torso.pts.map((p) => p[0]);
+      const back = view === 'profile right' ? Math.min(...xs) : Math.max(...xs);
+      for (const h of b.prims.filter((p) => /\.hand\.[LR]$/.test(p.id ?? ''))) {
+        const hx = h.pts.reduce((s, p) => s + p[0], 0) / h.pts.length;
+        const behind = view === 'profile right' ? hx < back + 2 : hx > back - 2;
+        assert.ok(!behind, `${spec.id} ${view}: ${h.id} at ${hx.toFixed(1)}, back edge ${back.toFixed(1)}`);
+      }
+    }
 });

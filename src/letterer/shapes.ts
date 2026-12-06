@@ -314,3 +314,43 @@ export interface BalloonPrimOpts {
 export function outlinePrim(pts: Pt[], o: BalloonPrimOpts, kind: 'shape' | 'fill' = 'shape'): Prim {
   return prim(kind, pts, { role: o.fill, weight: o.weight, seed: o.seed, presampled: true, smooth: false, closed: true, id: o.id });
 }
+
+/**
+ * A balloon outline of near-even weight. A pen style draws `shape` prims evenly already. The
+ * brush swells on the shadow side, which on a balloon reads as a drop shadow, so for brush styles
+ * the ring is built here: an `ink` prim offset outward and a `fill` prim offset inward from the
+ * same centreline. Both share a seed and point count, so the Inker's wobble moves them together
+ * and the width stays even. A slow seeded pressure change (+-10%) keeps it hand-inked, and the
+ * line thins into sharp points (tail tips, spikes) so the inner edge never folds over.
+ */
+export function outlinePrims(pts: Pt[], o: BalloonPrimOpts & { brush: boolean; lineW: number }, sharp: readonly Pt[] = []): Prim[] {
+  if (!o.brush) return [outlinePrim(pts, o)];
+  const n = pts.length;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]!, q = pts[(i + 1) % n]!;
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  const flip = area > 0 ? -1 : 1;
+  const rnd = mulberry32(o.seed ^ 0x5bd1e995);
+  const ph = rnd() * Math.PI * 2;
+  const w0 = o.lineW * o.weight * 1.2;
+  const outer: Pt[] = [];
+  const inner: Pt[] = [];
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]!;
+    if (i) s += len(sub(p, pts[i - 1]!));
+    const a = pts[(i - 1 + n) % n]!, b = pts[(i + 1) % n]!;
+    const t = perp(norm(sub(b, a)));
+    const nn: Pt = [t[0] * flip, t[1] * flip];
+    let w = w0 * (1 + 0.1 * Math.sin(s * 0.045 + ph));
+    for (const q of sharp) w *= Math.min(1, 0.25 + len(sub(p, q)) / (w0 * 6));
+    outer.push(add(p, nn, w * 0.5));
+    inner.push(add(p, nn, -w * 0.5));
+  }
+  return [
+    prim('ink', outer, { weight: o.weight, seed: o.seed, presampled: true, smooth: false, closed: true, id: `${o.id}.ink` }),
+    prim('fill', inner, { role: o.fill, weight: o.weight, seed: o.seed, presampled: true, smooth: false, closed: true, id: o.id }),
+  ];
+}

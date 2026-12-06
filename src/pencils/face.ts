@@ -10,6 +10,14 @@ import { clamp } from './space.ts';
 /** A feature is hidden when it turns this far from the viewer (cos of its longitude). */
 export const FEATURE_MIN_COS = 0.15;
 
+/** Highest a brow may sit (face-plane v, units of r): just under the hairline of the built-in hair. */
+const BROW_TOP = -0.36;
+/** Brows draw above hair caps (rank 40) so a fringe never hides them, below the bun and glasses. */
+const BROW_RANK = 42;
+
+/** A wavy offset along a mouth line, for `wob`. t in 0..1 along the line. */
+const wave = (t: number, amp: number, phase = 0): number => amp * Math.sin(t * Math.PI * 4 + phase) * Math.sin(t * Math.PI);
+
 export interface FacePiece {
   prim: ReturnType<Make>;
   /** Head-band rank: draw order among the head's front items. */
@@ -67,8 +75,11 @@ export function face(h: Head, e: FaceParams, kit: EyeKit, mk: Make, gaze: Pt = [
         add(mk('shape', arc, `face.lid.${tag}`, { role: 'skin', weight: 0.85 }), 22);
       }
     } else if (e.wide > 0.5) {
-      add(mk('shape', E(cx, cy, 0.15 * r, 0.17 * r, 18), `face.eye.${tag}`, { role: 'white', weight: 0.7 }), 20);
-      add(mk('ink', E(cx + shx * 0.5 * kx, cy + shy * 0.5, 0.045 * r, 0.05 * r, 10), `face.pupil.${tag}`), 21);
+      // wide eyes grow and the pupils shrink as `wide` goes to 1
+      const g = 1 + 0.35 * (e.wide - 0.5);
+      const pk = 1 - 0.35 * (e.wide - 0.5);
+      add(mk('shape', E(cx, cy, 0.155 * r * g, 0.175 * r * g, 18), `face.eye.${tag}`, { role: 'white', weight: 0.7 }), 20);
+      add(mk('ink', E(cx + shx * 0.5 * kx, cy + shy * 0.5, 0.045 * r * pk, 0.05 * r * pk, 10), `face.pupil.${tag}`), 21);
     } else if (e.lid < 0.8) {
       const ex = cx + shx * kx;
       const ey = cy + shy;
@@ -88,10 +99,18 @@ export function face(h: Head, e: FaceParams, kit: EyeKit, mk: Make, gaze: Pt = [
     // brows: inner end toward the face centre
     const by = v - 0.33 - e.browH * 0.12;
     const raise = side === s ? e.skew * 0.1 : 0;
-    const inner: Pt = [u - side * 0.11, by - e.brow * 0.12 - raise];
-    const outer: Pt = [u + side * 0.17, by + e.brow * 0.06 - raise];
+    let inner: Pt = [u - side * 0.11, by - e.brow * 0.12 - raise];
+    let outer: Pt = [u + side * 0.17, by + e.brow * 0.06 - raise];
+    // Raised brows would disappear under a fringe: keep the highest end below BROW_TOP and keep
+    // the slant (the slant is what reads as worried or cross).
+    const over = BROW_TOP - Math.min(inner[1], outer[1]);
+    if (over > 0) {
+      inner = [inner[0], inner[1] + over];
+      outer = [outer[0], outer[1] + over];
+    }
     const mid: Pt = [(inner[0] + outer[0]) / 2, (inner[1] + outer[1]) / 2 - 0.03];
-    add(mk('line', mapFace(eh, [outer, mid, inner], false, 0.02), `face.brow.${tag}`, { closed: false, weight: 1.15 }), 23);
+    const bw = 1.15 + 0.25 * clamp(Math.abs(e.brow), 0, 1);
+    add(mk('line', mapFace(eh, [outer, mid, inner], false, 0.02), `face.brow.${tag}`, { closed: false, weight: bw }), BROW_RANK);
   }
 
   // nose: a small hook toward the facing side; in profile it becomes the outline bump
@@ -143,7 +162,40 @@ export function face(h: Head, e: FaceParams, kit: EyeKit, mk: Make, gaze: Pt = [
     }
   } else if (mouthVisible) {
     const lift = (side: number) => (side === s ? e.skew * 0.08 : 0);
-    if (open) {
+    const grimace = open && e.wob * (1 - Math.abs(smile)) > 0.3;
+    if (grimace) {
+      // clenched-teeth grimace: wide, shallow, wavy lips, teeth showing
+      const gw = 0.24 * (1 + 0.15 * e.mo) * (1 + 0.3 * e.mw);
+      const gd = 0.08 + 0.1 * e.mo;
+      const amp = 0.02 * e.wob;
+      const top = my - 0.04 - smile * 0.02;
+      const n = 12;
+      const uv: Pt[] = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const x = mx - gw + 2 * gw * t;
+        uv.push([x, top - lift(x < mx ? -1 : 1) + wave(t, amp) - smile * 0.04 * Math.sin(t * Math.PI)]);
+      }
+      for (let i = n - 1; i >= 1; i--) {
+        const t = i / n;
+        const x = mx - gw + 2 * gw * t;
+        uv.push([x, top + gd * Math.pow(Math.sin(t * Math.PI), 0.35) + wave(t, amp, 1.3)]);
+      }
+      add(mk('shape', mapFace(eh, uv, true, 0.01), 'face.mouth', { role: 'white', weight: 1.0 }), 25);
+      const midY = top + gd * 0.45;
+      const teeth: Pt[] = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = 0.06 + (0.88 * i) / 8;
+        teeth.push([mx - gw + 2 * gw * t, midY + wave(t, amp * 0.7, 0.6)]);
+      }
+      add(mk('line', mapFace(eh, teeth, true, 0.01), 'face.teeth', { closed: false, weight: 0.6 }), 26);
+      for (const [i, t] of [0.3, 0.5, 0.7].entries()) {
+        const x = mx - gw + 2 * gw * t;
+        const span = gd * Math.pow(Math.sin(t * Math.PI), 0.35);
+        add(mk('line', mapFace(eh, [[x, top + wave(t, amp) + span * 0.12], [x, top + span * 0.88 + wave(t, amp, 1.3)]], true, 0.01), `face.tooth.${i}`, { closed: false, weight: 0.5, smooth: false }), 26);
+      }
+      mouth = mapFace(eh, [[mx, midY]], true)[0]!;
+    } else if (open) {
       const cy = (side: number) => ty - smile * 0.03 - lift(side);
       const topMid = ty + (smile > 0 ? 0.03 : 0.07) * smile;
       const uv: Pt[] = [[mx - hw, cy(-1)], [mx - hw * 0.5, (cy(-1) + topMid) / 2 + (topMid - ty) * 0.3], [mx, topMid], [mx + hw * 0.5, (cy(1) + topMid) / 2 + (topMid - ty) * 0.3], [mx + hw, cy(1)]];
@@ -167,7 +219,19 @@ export function face(h: Head, e: FaceParams, kit: EyeKit, mk: Make, gaze: Pt = [
     } else {
       const hwc = 0.17 * (1 + 0.5 * e.mw);
       const corner = (side: number): Pt => [mx + side * hwc, my - e.mc * 0.05 - lift(side) * 1.1];
-      const uv: Pt[] = [corner(-1), [mx, my + e.mc * 0.12], corner(1)];
+      let uv: Pt[] = [corner(-1), [mx, my + e.mc * 0.12], corner(1)];
+      if (e.wob > 0.15) {
+        // a wobbly mouth line: the same curve, sampled with a small wave
+        const [a, b, c] = uv as [Pt, Pt, Pt];
+        uv = [];
+        for (let i = 0; i <= 10; i++) {
+          const t = i / 10;
+          const q = (1 - t) * (1 - t);
+          const x = q * a[0] + 2 * (1 - t) * t * b[0] + t * t * c[0];
+          const y = q * a[1] + 2 * (1 - t) * t * b[1] + t * t * c[1];
+          uv.push([x, y + wave(t, 0.025 * e.wob)]);
+        }
+      }
       add(mk('line', mapFace(eh, uv, true, 0.01), 'face.mouth', { closed: false, weight: 1.1 }), 25);
       mouth = mapFace(eh, [[mx, my]], true)[0]!;
     }

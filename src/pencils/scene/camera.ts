@@ -122,14 +122,18 @@ function closeUp(w: number, h: number, subjects: readonly Subject[], extreme: bo
   const hx0 = Math.min(...subjects.map((s) => s.head.cx));
   const hx1 = Math.max(...subjects.map((s) => s.head.cx));
   const cy = subjects.reduce((a, s) => a + s.head.cy, 0) / subjects.length;
-  let s = ((extreme ? 0.36 : lettered ? 0.2 : 0.235) * h) / r;
+  // close-up: head and shoulders, cropped at the upper chest (chin about 0.8 of the height)
+  let s = ((extreme ? 0.36 : lettered ? 0.21 : 0.25) * h) / r;
   // shoulders (close-up) or the face (extreme) must fit across
-  s = Math.min(s, (w * 0.96) / (hx1 - hx0 + r * (extreme ? 2.3 : subjects.length > 1 ? 2.7 : 3.4)));
+  s = Math.min(s, (w * 0.96) / (hx1 - hx0 + r * (extreme ? 2.3 : subjects.length > 1 ? 2.7 : 3.1)));
   // lead room: a lone subject sits a little off-centre, away from where they look
   const facing = subjects.length === 1 ? subjects[0]!.facing : 0;
   const cx = (hx0 + hx1) / 2;
   const px = w * (0.5 - 0.07 * facing);
-  const py = h * (extreme ? 0.52 : lettered ? 0.55 : 0.5);
+  // the chin sits at a fixed height, so a narrow panel (smaller head) still crops at the chest
+  // When the panel is narrow (smaller head) the head sits lower, so the cut stays about one head
+  // radius below the chin and seated hands stay out of frame.
+  const py = extreme ? h * 0.52 : Math.min(h * 0.7, Math.max(h * (lettered ? 0.8 : 0.81) - r * s, h - 2.05 * r * s));
   return { s, tx: px - cx * s, ty: py - cy * s, horizonY: 0, w, h };
 }
 

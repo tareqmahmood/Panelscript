@@ -49,9 +49,12 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
 - M2 done: Inker + 5 styles (`src/inker`), rig/views/faces/hair (`src/pencils`). Proof sheet:
   `node scripts/dev/turnaround-inked.ts [style]`. Known nits: Rex's moustache hides open mouth in profile,
   arms raised in profile passes near chin.
-- M3 in progress: parser (`src/script`), then layout + balloons for the 3-panel example.
+- M3 done: parser (`src/script`), Letterer (`src/letterer`, Comic Neue OFL as paths), scene/camera
+  (`src/pencils/scene`), renderer (`src/render`, `renderScript`). `npm run render` -> out/examples/.
+  Open: balloons don't avoid props (render should pass `avoid` boxes); style validation errors surface
+  only at render, not in the parser; running pose, moustache/cap parts not drawn yet.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
-  `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npx --no-install tsc --noEmit -p .`
+  `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
   uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
 - Design: `docs/design/data-model.md`. Background research: `docs/research/` (not a benchmark).

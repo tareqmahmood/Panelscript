@@ -118,6 +118,8 @@ export interface BuildOptions {
   lookAt?: Pt;
   target?: Pt;
   emotions?: [string, number][];
+  /** Face values set on top of the emotion blend, e.g. { wide: 1, blush: 0.8 } (clamped to range). */
+  face?: Partial<Record<string, number>>;
   seatY?: number;
   eyes?: EyeKit;
   limbScale?: number;

@@ -158,3 +158,16 @@ test('staging is deterministic', () => {
   const plans = [panel('wide', [ch('mia', ['sitting']), ch('rex', ['sitting', 'pointing'], { pointAt: 'mia' })])];
   assert.deepEqual(stageStrip(plans, cast, { order: ['mia', 'rex'] }), stageStrip(plans, cast, { order: ['mia', 'rex'] }));
 });
+
+test('a seated close-up crops at the chest: head over shoulders, hands out of frame', () => {
+  for (const [w, h] of [[263, 408], [350, 400], [200, 420]] as const) {
+    const [st] = stageStrip([panel('close-up', [ch('mia', ['sitting'], { speaks: false })], { w, h, lettered: false })], cast, { order: ['mia'] });
+    const c = st!.characters[0]!;
+    const chin = c.anchors.head.cy + c.anchors.head.r;
+    assert.ok(chin > h * 0.7 && chin < h * 0.9, `${w}x${h}: chin at ${(chin / h).toFixed(2)}h`);
+    for (const p of c.prims.filter((q) => /\.hand\.[LR]$/.test(q.id ?? ''))) {
+      const y = p.pts.reduce((s, q) => s + q[1], 0) / p.pts.length;
+      assert.ok(y > h, `${w}x${h}: ${p.id} visible at y ${y.toFixed(0)}`);
+    }
+  }
+});
