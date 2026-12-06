@@ -1,0 +1,437 @@
+/**
+ * Staging: world positions, facing, seating and pointing for every character in every panel of
+ * a strip, then the camera and the backdrop. Pure data in, prims out; the renderer inks them.
+ *
+ * - Panels that share a setting share one stage: each character keeps the same world x in all of
+ *   them (left to right in order of first mention in the script), so the scene stays consistent.
+ * - Spacing follows character size. Sitters snap onto a fixed seat (a bench) or get a seat
+ *   drawn under them (chair, stool, crate).
+ * - With no view given, a character turns 3/4 toward the nearest other character in the panel
+ *   (speakers first); a lone character in a close-up turns toward their last conversation partner.
+ * - `pointing at X` aims at X's head.
+ */
+import type { Pt } from '../../core/geom.ts';
+import { ellipsePts, rectPts } from '../../core/geom.ts';
+import { place, prim } from '../../core/prim.ts';
+import type { Prim } from '../../core/prim.ts';
+import { seedOf } from '../../core/prng.ts';
+import { buildCharacter } from '../character.ts';
+import type { BuiltCharacter } from '../character.ts';
+import { POSES } from '../poses.ts';
+import { proportionsOf } from '../rig.ts';
+import type { BuildOptions, CharacterAnchors, CharacterSpec, EyeKit } from '../types.ts';
+import { resolveYaw, viewYaw } from '../views.ts';
+import type { ShorthandResult } from '../shorthand.ts';
+import { frame } from './camera.ts';
+import type { Camera, ShotAngle, ShotSize, Subject } from './camera.ts';
+import { buildBackdrop } from './pieces.ts';
+import type { Sitter } from './pieces.ts';
+import type { Setting } from './settings.ts';
+
+export type CastEntry = ShorthandResult;
+
+export interface CharPlan {
+  id: string;
+  /** Built-in pose names (already filtered by the caller). */
+  poses: string[];
+  /** Named view or numeric yaw. */
+  view?: string;
+  yaw?: number;
+  headYaw?: number;
+  look?: { toward?: 'left' | 'right' | 'front' | 'up' | 'down'; target?: string };
+  /** Built-in emotions with weights. */
+  emotions: [string, number][];
+  pointAt?: string;
+  speaks: boolean;
+}
+
+export interface PanelPlan {
+  shot: { size: ShotSize; angle?: ShotAngle };
+  setting: Setting;
+  w: number;
+  h: number;
+  chars: CharPlan[];
+  /** For close-ups: who the shot is of (defaults to every character in the panel). */
+  subjects?: string[];
+  /** Whether the panel has balloons or captions (close-ups without text frame tighter). */
+  lettered?: boolean;
+}
+
+export interface StagedCharacter {
+  id: string;
+  /** Panel coordinates, ready for the Inker. */
+  prims: Prim[];
+  /** Panel coordinates. */
+  anchors: CharacterAnchors;
+  placeholder?: { label: string; at: Pt };
+}
+
+export interface StagedPanel {
+  cam: Camera;
+  backdrop: Prim[];
+  characters: StagedCharacter[];
+  warnings: string[];
+}
+
+export interface StageOptions {
+  eyes?: EyeKit;
+  limbScale?: number;
+  /** Order of first mention in the script (character ids). */
+  order: readonly string[];
+}
+
+interface Slot {
+  x: number;
+  r: number;
+}
+
+const DEFAULT_HEAD_R = 24;
+
+function headR(entry: CastEntry | undefined): number {
+  if (!entry) return DEFAULT_HEAD_R;
+  if (entry.kind === 'placeholder') return entry.size === 'small' ? 18 : 26;
+  return proportionsOf(entry.spec).headR;
+}
+
+const sits = (c: CharPlan) => c.poses.includes('sitting');
+
+/** World slots for every character on one stage (all panels sharing a setting). */
+/** `a` must stand on the `side` (-1 left, 1 right) of `b`: from explicit facing plus a target. */
+interface SideRule {
+  a: string;
+  b: string;
+  side: number;
+}
+
+function facingOf(c: CharPlan): number {
+  let yaw = c.yaw;
+  if (yaw === undefined && c.view !== undefined) {
+    try {
+      yaw = viewYaw(c.view);
+    } catch {
+      return 0;
+    }
+  }
+  if (yaw === undefined) return 0;
+  const s = Math.sin((yaw * Math.PI) / 180);
+  return Math.abs(s) < 0.3 ? 0 : Math.sign(s);
+}
+
+/** Order of first mention, adjusted so that someone facing right while pointing at X has X on their right. */
+function applySideRules(ids: string[], rules: readonly SideRule[]): void {
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (const r of rules) {
+      const ia = ids.indexOf(r.a);
+      const ib = ids.indexOf(r.b);
+      if (ia < 0 || ib < 0) continue;
+      if (Math.sign(ia - ib) !== r.side) {
+        ids.splice(ia, 1);
+        const nb = ids.indexOf(r.b);
+        ids.splice(r.side > 0 ? nb + 1 : nb, 0, r.a);
+        moved = true;
+      }
+    }
+    if (!moved) return;
+  }
+}
+
+function layoutStage(ids: readonly string[], cast: Readonly<Record<string, CastEntry>>, setting: Setting, sitters: Set<string>): Map<string, Slot> {
+  const slots = new Map<string, Slot>();
+  const rs = ids.map((id) => headR(cast[id]));
+  const xs: number[] = [0];
+  for (let i = 1; i < ids.length; i++) {
+    const gap = 3.05 * (rs[i - 1]! + rs[i]!);
+    xs.push(xs[i - 1]! + gap);
+  }
+  const mid = ((xs[0] ?? 0) + (xs[xs.length - 1] ?? 0)) / 2;
+  for (let i = 0; i < xs.length; i++) xs[i] = xs[i]! - mid;
+  const range = setting.seat.range;
+  if (range && setting.seat.kind === 'bench') {
+    // squeeze sitters onto the bench, then push standers out of their way
+    const si = ids.map((id, i) => (sitters.has(id) ? i : -1)).filter((i) => i >= 0);
+    if (si.length > 1) {
+      const span = xs[si[si.length - 1]!]! - xs[si[0]!]!;
+      const room = range[1] - range[0];
+      if (span > room) {
+        const k = room / span;
+        const c0 = (xs[si[0]!]! + xs[si[si.length - 1]!]!) / 2;
+        for (const i of si) xs[i] = (xs[i]! - c0) * k;
+      }
+    }
+    for (const i of si) xs[i] = Math.max(range[0], Math.min(range[1], xs[i]!));
+    for (let i = 1; i < xs.length; i++) if (xs[i]! < xs[i - 1]! + 2.4 * (rs[i]! + rs[i - 1]!)) xs[i] = xs[i - 1]! + 2.4 * (rs[i]! + rs[i - 1]!);
+  }
+  ids.forEach((id, i) => slots.set(id, { x: xs[i]!, r: rs[i]! }));
+  return slots;
+}
+
+function boxOf(prims: readonly Prim[]): { x0: number; y0: number; x1: number; y1: number } {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of prims)
+    for (const [x, y] of p.pts) {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  if (!Number.isFinite(x0)) return { x0: -20, y0: -100, x1: 20, y1: 0 };
+  return { x0, y0, x1, y1 };
+}
+
+/** A simple inked stand-in for rigs Pencils can't draw yet (cat, robot). */
+function placeholder(entry: Extract<CastEntry, { kind: 'placeholder' }>, facing: number): BuiltCharacter {
+  const mk = (kind: Prim['kind'], pts: Pt[], role: string | undefined, part: string, o: Partial<Prim> = {}) =>
+    prim(kind, pts, { role, id: `${entry.id}.${part}`, seed: seedOf(entry.id, part), ...o });
+  const out: Prim[] = [];
+  const f = facing < 0 ? -1 : 1;
+  let head: { cx: number; cy: number; r: number };
+  if (entry.rig === 'cat' || entry.rig === 'dog' || entry.rig === 'quadruped') {
+    const k = entry.size === 'small' ? 1 : 1.4;
+    out.push(mk('shape', [[-30 * k * f, -12 * k], [-40 * k * f, -40 * k], [-34 * k * f, -46 * k], [-26 * k * f, -16 * k]], entry.color, 'tail', { closed: true }));
+    out.push(mk('shape', ellipsePts(0, -17 * k, 30 * k, 17 * k, 28), entry.color, 'body', { shade: true }));
+    head = { cx: 24 * k * f, cy: -34 * k, r: 14 * k };
+    for (const s of [-1, 1]) out.push(mk('shape', [[head.cx + (s * 4 - 9) * k, head.cy - 8 * k], [head.cx + (s * 9 - 2) * k, head.cy - 22 * k], [head.cx + (s * 11 + 2) * k, head.cy - 6 * k]], entry.color, `ear.${s}`, { smooth: false }));
+    out.push(mk('shape', ellipsePts(head.cx, head.cy, head.r, head.r * 0.9, 24), entry.color, 'head'));
+  } else {
+    const k = entry.size === 'tall' ? 1.25 : entry.size === 'small' ? 0.6 : 1;
+    for (const s of [-1, 1]) out.push(mk('shape', rectPts(s * 10 * k - 5 * k, -44 * k, 10 * k, 44 * k), 'metal', `leg.${s}`, { smooth: false }));
+    out.push(mk('shape', rectPts(-26 * k, -112 * k, 52 * k, 70 * k), entry.color, 'body', { smooth: false, shade: true }));
+    head = { cx: 0, cy: -132 * k, r: 20 * k };
+    out.push(mk('line', [[0, -152 * k], [0, -166 * k]], undefined, 'antenna', { closed: false, smooth: false }));
+    out.push(mk('shape', ellipsePts(0, -169 * k, 4 * k, 4 * k, 12), 'red', 'antenna.ball'));
+    out.push(mk('shape', rectPts(-22 * k, -152 * k, 44 * k, 40 * k), entry.color, 'head', { smooth: false }));
+    out.push(mk('shape', rectPts(-16 * k + f * 3 * k, -140 * k, 32 * k, 10 * k), 'dark', 'visor', { smooth: false }));
+  }
+  let top = Infinity;
+  for (const p of out) for (const q of p.pts) top = Math.min(top, q[1]);
+  return {
+    prims: out,
+    anchors: { mouth: [head.cx + f * head.r * 0.4, head.cy + head.r * 0.4], mouthVisible: true, headTop: [head.cx, top], head, faceBox: null },
+  };
+}
+
+function mapAnchors(a: CharacterAnchors, x: number, cam: Camera): CharacterAnchors {
+  const m = (p: Pt): Pt => [(p[0] + x) * cam.s + cam.tx, p[1] * cam.s + cam.ty];
+  return {
+    mouth: m(a.mouth),
+    mouthVisible: a.mouthVisible,
+    headTop: m(a.headTop),
+    head: { cx: (a.head.cx + x) * cam.s + cam.tx, cy: a.head.cy * cam.s + cam.ty, r: a.head.r * cam.s },
+    faceBox: a.faceBox ? { x: (a.faceBox.x + x) * cam.s + cam.tx, y: a.faceBox.y * cam.s + cam.ty, w: a.faceBox.w * cam.s, h: a.faceBox.h * cam.s } : null,
+  };
+}
+
+/** Stage every panel of a strip. Never throws for bad poses: falls back and warns. */
+export function stageStrip(plans: readonly PanelPlan[], cast: Readonly<Record<string, CastEntry>>, opts: StageOptions): StagedPanel[] {
+  const rank = (id: string) => {
+    const i = opts.order.indexOf(id);
+    return i < 0 ? 1e6 : i;
+  };
+  // ---- one stage per setting key
+  const stages = new Map<string, { ids: string[]; sitters: Set<string>; setting: Setting; rules: SideRule[] }>();
+  for (const p of plans) {
+    const st = stages.get(p.setting.key) ?? { ids: [], sitters: new Set<string>(), setting: p.setting, rules: [] };
+    for (const c of p.chars) {
+      if (!st.ids.includes(c.id)) st.ids.push(c.id);
+      if (sits(c) && cast[c.id]?.kind === 'human') st.sitters.add(c.id);
+      const t = c.pointAt ?? c.look?.target;
+      const f = facingOf(c);
+      if (t && t !== c.id && f !== 0) st.rules.push({ a: t, b: c.id, side: f });
+    }
+    stages.set(p.setting.key, st);
+  }
+  const slotsBy = new Map<string, Map<string, Slot>>();
+  for (const [key, st] of stages) {
+    st.ids.sort((a, b) => rank(a) - rank(b));
+    applySideRules(st.ids, st.rules);
+    slotsBy.set(key, layoutStage(st.ids, cast, st.setting, st.sitters));
+  }
+
+  const lastPartner = new Map<string, string>();
+  return plans.map((plan) => {
+    const warnings: string[] = [];
+    const slots = slotsBy.get(plan.setting.key)!;
+    const st = stages.get(plan.setting.key)!;
+    const close = plan.shot.size === 'close-up' || plan.shot.size === 'extreme close-up';
+    const subjectIds = close && plan.subjects?.length ? plan.subjects : plan.chars.map((c) => c.id);
+    // close-ups show only their subjects
+    const visible = plan.chars.filter((c) => subjectIds.includes(c.id));
+    // Close and medium two-shots cheat the subjects closer together (as film and comics do);
+    // left-right order and the group's centre stay the same.
+    const cheat = new Map<string, number>();
+    const medium = plan.shot.size === 'medium';
+    if ((close || medium) && visible.length > 1) {
+      const ids = visible.map((c) => c.id).sort((a, b) => (slots.get(a)?.x ?? 0) - (slots.get(b)?.x ?? 0));
+      const xs0 = ids.map((id) => slots.get(id)?.x ?? 0);
+      const mean = xs0.reduce((a, b) => a + b, 0) / xs0.length;
+      const xs: number[] = [0];
+      const k = close ? 2.3 : 2.75;
+      for (let i = 1; i < ids.length; i++) {
+        const want = k * ((slots.get(ids[i - 1]!)?.r ?? 24) + (slots.get(ids[i]!)?.r ?? 24));
+        xs.push(xs[i - 1]! + Math.min(want, xs0[i]! - xs0[i - 1]!));
+      }
+      const m2 = xs[xs.length - 1]! / 2;
+      ids.forEach((id, i) => cheat.set(id, mean + xs[i]! - m2));
+    }
+    const xOf = (id: string) => cheat.get(id) ?? slots.get(id)?.x ?? 0;
+
+    const partnerOf = (c: CharPlan): string | undefined => {
+      const others = visible.filter((o) => o.id !== c.id);
+      const pick = (list: CharPlan[]) =>
+        list.sort((a, b) => Math.abs(xOf(a.id) - xOf(c.id)) - Math.abs(xOf(b.id) - xOf(c.id)) || rank(a.id) - rank(b.id))[0]?.id;
+      const p = pick(others.filter((o) => o.speaks)) ?? pick(others);
+      if (p) return p;
+      if (close) {
+        const lp = lastPartner.get(c.id);
+        if (lp && slots.has(lp)) return lp;
+      }
+      return undefined;
+    };
+
+    // pass 1 with estimated heads, pass 2 with the real ones
+    const heads = new Map<string, Pt>();
+    const estimateHead = (id: string): Pt => {
+      const e = cast[id];
+      const r = headR(e);
+      const plan2 = plan.chars.find((c) => c.id === id);
+      const h = e && e.kind === 'human' ? (plan2 && sits(plan2) ? 4.4 : 5.4) * r : 4 * r;
+      return [xOf(id), -h];
+    };
+    const headOf = (id: string): Pt => heads.get(id) ?? estimateHead(id);
+
+    const built = new Map<string, { b: BuiltCharacter; yaw: number }>();
+    const buildOne = (c: CharPlan): { b: BuiltCharacter; yaw: number } => {
+      const e = cast[c.id];
+      const x = xOf(c.id);
+      const partner = partnerOf(c);
+      const local = (p: Pt): Pt => [p[0] - x, p[1]];
+      // an explicit view is honoured as written: no automatic head turn toward the partner
+      const explicit = c.view !== undefined || c.yaw !== undefined;
+      let lookAt: Pt | undefined = partner && !explicit ? local(headOf(partner)) : undefined;
+      let target: Pt | undefined;
+      if (c.pointAt) {
+        if (c.pointAt === c.id) warnings.push(`${c.id} points at themself; pointing forward instead`);
+        else if (slots.has(c.pointAt)) target = local(headOf(c.pointAt));
+        else warnings.push(`${c.id} points at '${c.pointAt}', who isn't in this scene; pointing forward instead`);
+      }
+      let headYaw = c.headYaw;
+      if (c.look?.target) {
+        if (slots.has(c.look.target) && c.look.target !== c.id) lookAt = local(headOf(c.look.target));
+        else warnings.push(`${c.id} looks at '${c.look.target}', who isn't in this scene; ignored`);
+      }
+      const view = c.view;
+      let yaw = c.yaw;
+      if (yaw === undefined && view !== undefined) {
+        try {
+          yaw = viewYaw(view);
+        } catch {
+          warnings.push(`${c.id}: unknown view '${view}'; using auto-facing`);
+        }
+      }
+      const resolved = resolveYaw({ yaw, target, lookAt, pointing: !!c.pointAt || c.poses.includes('pointing') });
+      if (c.look?.toward) {
+        const hy = headOf(c.id)[1];
+        const t = c.look.toward;
+        if (t === 'front') headYaw = -resolved;
+        else if (t === 'left') lookAt = [-600, hy];
+        else if (t === 'right') lookAt = [600, hy];
+        else lookAt = [Math.sign(Math.sin((resolved * Math.PI) / 180)) * 80, hy + (t === 'up' ? -400 : 400)];
+      }
+      if (!e || e.kind === 'placeholder') {
+        if (!e) warnings.push(`character '${c.id}' has no definition; drawing a placeholder`);
+        const entry = e ?? { kind: 'placeholder' as const, id: c.id, rig: 'unknown', size: 'average' as const, color: 'teal', warnings: [] };
+        return { b: placeholder(entry, Math.sign(Math.sin((resolved * Math.PI) / 180))), yaw: resolved };
+      }
+      const o: BuildOptions = {
+        poses: c.poses.length ? c.poses : ['standing'],
+        yaw,
+        headYaw,
+        lookAt,
+        target,
+        emotions: c.emotions.length ? c.emotions : [['neutral', 1]],
+        eyes: opts.eyes,
+        limbScale: opts.limbScale,
+      };
+      if (sits(c)) o.seatY = plan.setting.seat.height;
+      return { b: safeBuild(e.spec, o, warnings, c.id), yaw: resolved };
+    };
+    const order = [...visible].sort((a, b) => Number(!!a.pointAt) - Number(!!b.pointAt) || rank(a.id) - rank(b.id));
+    for (let pass = 0; pass < 2; pass++) {
+      const passWarnings = warnings.length;
+      for (const c of order) {
+        const r = buildOne(c);
+        built.set(c.id, r);
+        heads.set(c.id, [r.b.anchors.head.cx + xOf(c.id), r.b.anchors.head.cy]);
+      }
+      if (pass === 0) warnings.length = passWarnings; // keep one copy of each warning
+    }
+    for (const c of visible) {
+      const p = partnerOf(c);
+      if (p) lastPartner.set(c.id, p);
+    }
+
+    // ---- camera
+    const subjects: Subject[] = visible.map((c) => {
+      const { b, yaw } = built.get(c.id)!;
+      const x = xOf(c.id);
+      const bx = boxOf(b.prims);
+      const s = Math.sin((yaw * Math.PI) / 180);
+      return {
+        id: c.id,
+        box: { x0: bx.x0 + x, x1: bx.x1 + x, y0: bx.y0, y1: bx.y1 },
+        headTop: b.anchors.headTop[1],
+        head: { cx: b.anchors.head.cx + x, cy: b.anchors.head.cy, r: b.anchors.head.r },
+        facing: Math.abs(s) < 0.3 || Math.abs(yaw) > 100 ? 0 : Math.sign(s),
+      };
+    });
+    const cam = frame(plan.shot, { w: plan.w, h: plan.h }, subjects, { indoor: plan.setting.indoor, lettered: plan.lettered ?? true });
+
+    // ---- backdrop
+    const sitters: Sitter[] = visible.filter((c) => sits(c) && cast[c.id]?.kind === 'human').map((c) => ({
+      id: c.id,
+      x: xOf(c.id),
+      facing: subjects.find((s) => s.id === c.id)?.facing ?? 0,
+      seat: plan.setting.seat,
+    }));
+    const firstSitter = st.ids.find((id) => st.sitters.has(id));
+    const deskX = firstSitter !== undefined ? xOf(firstSitter) : 0;
+    const backdrop = buildBackdrop({ setting: plan.setting, cam, sitters, deskX });
+
+    // ---- characters, back to front: earlier mentions first, pointers last so the gesture reads
+    const wk = Math.min(1.5, Math.max(1, Math.sqrt(cam.s / 1.4)));
+    const characters: StagedCharacter[] = order.map((c) => {
+      const { b } = built.get(c.id)!;
+      const x = xOf(c.id);
+      let prims = place(b.prims, x * cam.s + cam.tx, cam.ty, cam.s);
+      if (wk !== 1) prims = prims.map((p) => ({ ...p, weight: p.weight * wk }));
+      const anchors = mapAnchors(b.anchors, x, cam);
+      const e = cast[c.id];
+      const sc: StagedCharacter = { id: c.id, prims, anchors };
+      if (!e || e.kind === 'placeholder') {
+        const bx = boxOf(prims);
+        sc.placeholder = { label: `${c.id}: ${e ? e.rig : 'undefined'} (not drawn yet)`, at: [(bx.x0 + bx.x1) / 2, bx.y1 + 14] };
+      }
+      return sc;
+    });
+    return { cam, backdrop, characters, warnings };
+  });
+}
+
+/** buildCharacter, falling back to fewer poses (then standing) instead of throwing. */
+function safeBuild(spec: CharacterSpec, o: BuildOptions, warnings: string[], id: string): BuiltCharacter {
+  try {
+    return buildCharacter(spec, o);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const poses = o.poses ?? [];
+    const base = poses.find((p) => POSES[p]?.layer === 'base');
+    warnings.push(`${id}: ${msg} Drawing ${base ?? 'standing'} without gestures.`);
+    try {
+      return buildCharacter(spec, { ...o, poses: [base ?? 'standing'] });
+    } catch (e2) {
+      warnings.push(`${id}: ${e2 instanceof Error ? e2.message : String(e2)} Drawing a neutral standing figure.`);
+      return buildCharacter(spec, { ...o, poses: ['standing'], emotions: [['neutral', 1]] });
+    }
+  }
+}

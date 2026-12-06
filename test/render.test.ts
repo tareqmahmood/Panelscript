@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { parse, renderAst, renderScript } from '../src/index.ts';
+
+const examples = readdirSync('examples').filter((f) => f.endsWith('.panel')).sort();
+const read = (f: string) => readFileSync(`examples/${f}`, 'utf8');
+
+test('determinism: the same script renders a byte-identical SVG', () => {
+  const text = read('sunday-scaries.panel');
+  assert.equal(renderScript(text).svg, renderScript(text).svg);
+  assert.equal(renderScript(text, { style: 'retro', width: 900 }).svg, renderScript(text, { style: 'retro', width: 900 }).svg);
+});
+
+test('every example renders without throwing, one clipped viewport per panel', () => {
+  assert.ok(examples.length >= 4);
+  for (const f of examples) {
+    const r = renderScript(read(f));
+    assert.ok(r.svg.startsWith('<svg'), f);
+    assert.ok(r.svg.trimEnd().endsWith('</svg>'), f);
+    assert.equal(r.diagnostics.filter((d) => d.severity === 'error').length, 0, f);
+    const panels = (read(f).match(/^panel /gm) ?? []).length;
+    assert.equal((r.svg.match(/<svg x="/g) ?? []).length, panels, f);
+    assert.ok(!/clip-path=/.test(r.svg), `${f}: no clipPaths (resvg 2.6 can crash on them)`);
+    assert.ok(!/NaN|undefined|Infinity/.test(r.svg), `${f}: no NaN/undefined in the SVG`);
+  }
+});
+
+test('every built-in style renders the brief example', () => {
+  for (const style of ['hybrid', 'loose', 'retro', 'bold', 'clean']) {
+    const r = renderScript(read('sunday-scaries.panel'), { style });
+    assert.ok(r.svg.includes('<svg x="'), style);
+  }
+});
+
+test('parse errors render as an error panel instead of throwing', () => {
+  const r = renderScript('title: Broken\npanel wide: park\n  mia (sitting: "hi"\n');
+  assert.ok(r.diagnostics.some((d) => d.severity === 'error'));
+  assert.match(r.svg, /^<svg/);
+  assert.match(r.svg, /error/);
+  assert.match(r.svg, /line \d+:\d+/);
+  assert.ok(!r.svg.includes('<svg x="'), 'no panels drawn');
+});
+
+test('error text is escaped', () => {
+  const r = renderScript('panel wide: park\n  <script> (x): "y"\n');
+  assert.ok(!r.svg.includes('<script>'));
+});
+
+test('per-panel style override uses that style', () => {
+  const r = renderScript(read('the-first-bike.panel'));
+  // style memory sets paper #f3ead8; the strip style (clean) does not
+  assert.match(r.svg, /fill="#f3ead8"/);
+  assert.ok(r.warnings.some((w) => w.includes("shading.method = 'hatch'")), 'invalid style field warns');
+});
+
+test('unknown setting words warn and are skipped', () => {
+  const r = renderScript('character mia: short\npanel wide: park, volcano lair, dusk\n  mia (standing): "Hm."\n');
+  assert.ok(r.warnings.some((w) => w.includes("'volcano'")), r.warnings.join('\n'));
+  assert.ok(r.svg.includes('<svg x="'));
+});
+
+test('non-human characters render as a labelled placeholder with a warning', () => {
+  const r = renderScript(read('firmware-update.panel'));
+  assert.ok(r.warnings.some((w) => w.includes('cat characters')));
+  assert.ok(r.svg.includes('pip: cat (not drawn yet)'));
+});
+
+test('width option sets the strip width', () => {
+  const r = renderScript(read('sunday-scaries.panel'), { width: 900 });
+  assert.match(r.svg, /^<svg[^>]* width="900"/);
+});
+
+test('renderAst falls back for characters missing from the AST cast', () => {
+  const { ast } = parse('character mia: short\ncharacter zed: tall\npanel medium: kitchen\n  mia (standing, waving, joyful): "Morning!"\n  zed (standing)\n');
+  ast.characters = [];
+  const r = renderAst(ast);
+  assert.ok(r.svg.includes('panel-1-mia'), 'mia comes from the reference cast');
+  assert.ok(r.svg.includes('panel-1-zed'));
+  assert.ok(r.warnings.some((w) => w.includes("'zed' has no definition")));
+});

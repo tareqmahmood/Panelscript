@@ -12,7 +12,7 @@
     "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --outfile=dist/panelscript.js",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/",
-    "render": "node scripts/render.ts"
+    "render": "node scripts/render-examples.ts"
   },
   "devDependencies": {
     "@resvg/resvg-js": "2.6.2",

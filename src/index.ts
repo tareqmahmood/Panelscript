@@ -1,0 +1,14 @@
+/**
+ * Panelscript public API. "Claude does the pencils. Panelscript inks and letters."
+ *
+ *   import { renderScript } from 'panelscript';
+ *   const { svg, diagnostics, warnings } = renderScript(text);
+ */
+export { renderScript, renderAst, errorSvg, DEFAULT_WIDTH } from './render/index.ts';
+export type { RenderOptions, RenderResult } from './render/index.ts';
+export { parse, format } from './script/index.ts';
+export type { Script, Panel, Beat, CharacterBeat, CharacterDef, Diagnostic, ParseResult, ShotSize, ShotAngle, Item } from './script/index.ts';
+export { builtinStyles, resolveStyle, DEFAULT_STYLE } from './inker/index.ts';
+export type { StyleDef, ResolvedStyle } from './inker/index.ts';
+export { CAST, buildCharacter, specFromShorthand, parseSetting } from './pencils/index.ts';
+export type { CharacterSpec, BuildOptions, ViewName, Setting } from './pencils/index.ts';

@@ -1,0 +1,159 @@
+/**
+ * Setting text -> a parametric backdrop description. `park bench, dusk` becomes
+ * { place: park, time: dusk, pieces: hills, ground, lamp, tree, bench }. Unknown words become
+ * warnings and are skipped, so a script never fails because of its scenery.
+ */
+
+export type Place = 'park' | 'office' | 'kitchen' | 'garage' | 'street' | 'room' | 'outdoors' | 'none';
+export type TimeOfDay = 'dawn' | 'morning' | 'day' | 'dusk' | 'night';
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export type PieceName =
+  | 'sky' | 'sun' | 'moon' | 'hills' | 'ground' | 'bench' | 'lamp' | 'tree' | 'wall' | 'floor' | 'window'
+  | 'desk' | 'fridge' | 'counter' | 'shelf' | 'bike' | 'garage-door' | 'houses' | 'kerb';
+
+/** How sitters are supported: a fixed seat range (bench), a seat made per sitter, or a kerb. */
+export interface SeatRule {
+  kind: 'bench' | 'chair' | 'stool' | 'kerb' | 'crate';
+  height: number;
+  /** For a fixed seat: the world x range a sitter's pelvis may occupy. */
+  range?: [number, number];
+}
+
+export interface Setting {
+  /** Normalised text, used to recognise the same place across panels. */
+  key: string;
+  text: string;
+  place: Place;
+  indoor: boolean;
+  time: TimeOfDay;
+  season?: Season;
+  pieces: PieceName[];
+  seat: SeatRule;
+  warnings: string[];
+}
+
+const PLACES: Record<string, { place: Place; pieces: PieceName[] }> = {
+  park: { place: 'park', pieces: ['hills', 'ground', 'lamp', 'tree'] },
+  garden: { place: 'park', pieces: ['hills', 'ground', 'tree'] },
+  outdoors: { place: 'outdoors', pieces: ['hills', 'ground'] },
+  outside: { place: 'outdoors', pieces: ['hills', 'ground'] },
+  field: { place: 'outdoors', pieces: ['hills', 'ground'] },
+  office: { place: 'office', pieces: ['wall', 'floor', 'window', 'desk'] },
+  kitchen: { place: 'kitchen', pieces: ['wall', 'floor', 'window', 'fridge', 'counter'] },
+  garage: { place: 'garage', pieces: ['wall', 'floor', 'shelf', 'bike', 'garage-door'] },
+  street: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
+  road: { place: 'street', pieces: ['houses', 'kerb'] },
+  suburban: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
+  suburbs: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
+  neighbourhood: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
+  neighborhood: { place: 'street', pieces: ['houses', 'kerb', 'tree'] },
+  room: { place: 'room', pieces: ['wall', 'floor', 'window'] },
+  bedroom: { place: 'room', pieces: ['wall', 'floor', 'window'] },
+  'living room': { place: 'room', pieces: ['wall', 'floor', 'window'] },
+  home: { place: 'room', pieces: ['wall', 'floor', 'window'] },
+};
+
+const PIECE_WORDS: Record<string, PieceName> = {
+  bench: 'bench', lamp: 'lamp', lamppost: 'lamp', 'lamp post': 'lamp', streetlight: 'lamp', tree: 'tree', trees: 'tree',
+  desk: 'desk', window: 'window', fridge: 'fridge', counter: 'counter', shelf: 'shelf', shelves: 'shelf', bike: 'bike',
+  bicycle: 'bike', hills: 'hills', hill: 'hills', houses: 'houses', house: 'houses', kerb: 'kerb', curb: 'kerb',
+  pavement: 'kerb', sidewalk: 'kerb', sun: 'sun', moon: 'moon', grass: 'ground',
+};
+
+const TIMES: Record<string, TimeOfDay> = {
+  dawn: 'dawn', sunrise: 'dawn', morning: 'morning', day: 'day', daytime: 'day', noon: 'day', midday: 'day',
+  afternoon: 'day', dusk: 'dusk', sunset: 'dusk', evening: 'dusk', twilight: 'dusk', night: 'night', midnight: 'night',
+  'late night': 'night', nighttime: 'night',
+};
+const SEASONS: Record<string, Season> = { spring: 'spring', summer: 'summer', autumn: 'autumn', fall: 'autumn', winter: 'winter' };
+const FILLER = new Set(['a', 'an', 'the', 'at', 'in', 'on', 'of', 'with', 'near', 'by', 'late', 'early', 'old', 'small', 'big', 'quiet']);
+
+export const SETTING_WORDS: readonly string[] = [...Object.keys(PLACES), ...Object.keys(PIECE_WORDS), ...Object.keys(TIMES), ...Object.keys(SEASONS)];
+
+const EMPTY: Setting = { key: '', text: '', place: 'none', indoor: false, time: 'day', pieces: [], seat: { kind: 'crate', height: 34 }, warnings: [] };
+
+/** Parse a panel's setting text. Never throws; unknown words are listed in `warnings`. */
+export function parseSetting(text: string | undefined): Setting {
+  const raw = (text ?? '').trim();
+  if (!raw) return { ...EMPTY, pieces: [], warnings: [] };
+  const words = raw.toLowerCase().split(/[\s,;]+/).filter(Boolean).map((w) => w.replace(/[^a-z0-9-]/g, '')).filter(Boolean);
+  let place = 'none' as Place;
+  const pieces = new Set<PieceName>();
+  let time: TimeOfDay | undefined;
+  let season: Season | undefined;
+  const warnings: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const two = i + 1 < words.length ? `${words[i]} ${words[i + 1]}` : '';
+    const w = words[i]!;
+    const hit = (k: string): boolean => {
+      const p = PLACES[k];
+      if (p) {
+        if (place === 'none' || place === 'outdoors') place = p.place;
+        for (const x of p.pieces) pieces.add(x);
+        return true;
+      }
+      const pc = PIECE_WORDS[k];
+      if (pc) {
+        pieces.add(pc);
+        return true;
+      }
+      const t = TIMES[k];
+      if (t) {
+        time = t;
+        return true;
+      }
+      const s = SEASONS[k];
+      if (s) {
+        season = s;
+        return true;
+      }
+      return false;
+    };
+    if (two && hit(two)) {
+      i++;
+      continue;
+    }
+    if (hit(w) || FILLER.has(w)) continue;
+    warnings.push(`setting word '${w}' isn't drawn yet; skipped (known: ${SETTING_WORDS.filter((x) => !x.includes(' ')).slice(0, 18).join(', ')}, ...)`);
+  }
+  if (place === 'none' && pieces.size) {
+    const outdoorish = ['bench', 'lamp', 'tree', 'hills', 'houses', 'kerb'].some((p) => pieces.has(p as PieceName));
+    place = outdoorish ? 'outdoors' : 'room';
+  }
+  const indoor = place === 'office' || place === 'kitchen' || place === 'garage' || place === 'room';
+  if (indoor) {
+    pieces.add('wall');
+    pieces.add('floor');
+  } else if (place !== 'none') {
+    pieces.add('sky');
+    if (!pieces.has('kerb')) pieces.add('ground');
+  } else if (time) {
+    pieces.add('sky');
+  }
+  const t: TimeOfDay = time ?? (season === 'summer' ? 'day' : 'day');
+  if (!indoor && place !== 'none') {
+    if (t === 'night') pieces.add('moon');
+    else if (!pieces.has('houses') || t !== 'day') pieces.add('sun');
+  }
+  const seat: SeatRule = pieces.has('bench')
+    ? { kind: 'bench', height: 40, range: [-86, 86] }
+    : place === 'office' || place === 'room'
+      ? { kind: 'chair', height: 40 }
+      : place === 'kitchen'
+        ? { kind: 'stool', height: 44 }
+        : place === 'street'
+          ? { kind: 'kerb', height: 12 }
+          : { kind: 'crate', height: 34 };
+  return {
+    key: [place, [...pieces].sort().join('+'), t, season ?? ''].join('|'),
+    text: raw,
+    place,
+    indoor,
+    time: t,
+    season,
+    pieces: [...pieces],
+    seat,
+    warnings,
+  };
+}

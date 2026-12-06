@@ -7,3 +7,6 @@ export { EMOTIONS, EMOTION_NAMES, blend } from './emotions.ts';
 export { humanRig, proportionsOf, BUILDS } from './rig.ts';
 export { PARTS } from './parts.ts';
 export type * from './types.ts';
+export { specFromShorthand } from './shorthand.ts';
+export type { ShorthandResult, ShorthandItem } from './shorthand.ts';
+export * from './scene/index.ts';
