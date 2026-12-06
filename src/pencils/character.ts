@@ -8,7 +8,7 @@ import { composePose, dirOf } from './poses.ts';
 import type { LimbPose } from './poses.ts';
 import { humanRig, proportionsOf, restOf, boneLength } from './rig.ts';
 import { HEAD_YAW_LIMIT, lookYaw, resolveYaw } from './views.ts';
-import { D2R, clamp, ellipsoidOutline, project, vadd, vnorm, vscale, wrap180 } from './space.ts';
+import { D2R, clamp, ellipsoidOutline, project, smoothstep, vadd, vnorm, vscale, wrap180 } from './space.ts';
 import { headOutline, makeHead } from './head.ts';
 import { face } from './face.ts';
 import { BAND, maker, sortItems } from './items.ts';
@@ -194,6 +194,16 @@ function buildCanonical(
       dU = dirOf(lp.upper ?? { swing: 0, spread: 11 }, sx);
       dF = dirOf(lp.lower ?? { swing: 6, spread: 5 }, sx);
     }
+    const wS = smoothstep(0.8, 0.98, sn);
+    if (lp.side && wS > 0) {
+      const isNear = proj(sh).d >= proj(shoulderOf(-sx)).d;
+      const sa = isNear ? lp.side.near : lp.side.far;
+      const rv = (deg: number): Pt => [Math.sin(deg * D2R), Math.cos(deg * D2R)];
+      const mix = (d: Vec3, e: Vec3) => vnorm([d[0] + (e[0] - d[0]) * wS, d[1] + (e[1] - d[1]) * wS, d[2] + (e[2] - d[2]) * wS]);
+      dU = mix(dU, camToBody(rv(sa.upper)));
+      dF = mix(dF, camToBody(rv(sa.lower)));
+    }
+    const handOver = !!(lp.side?.farHandFront && wS > 0.5 && proj(sh).d < proj(shoulderOf(-sx)).d);
     const el = vadd(sh, dU, upper);
     const wr = vadd(el, dF, fore);
     const arm = [sh, el, wr].map(proj);
@@ -217,7 +227,7 @@ function buildCanonical(
       const ax = Math.atan2(f[1] - hc[1], f[0] - hc[0]);
       handPts = ellipsePts(0, 0, limbW * 0.8, limbW * 0.62, 14).map(([x, y]) => [hc[0] + x * Math.cos(ax) - y * Math.sin(ax), hc[1] + x * Math.sin(ax) + y * Math.cos(ax)] as Pt);
     } else handPts = ellipsePts(hc[0], hc[1], limbW * 0.62, limbW * 0.62, 14);
-    items.push({ prim: mk('shape', handPts, `hand.${side}`, { role: color('skin') }), band, depth: depth + 0.02 });
+    items.push({ prim: mk('shape', handPts, `hand.${side}`, { role: color('skin') }), band, depth: handOver ? 300 : depth + 0.02 });
   }
 
   // ---- legs and shoes
@@ -246,7 +256,22 @@ function buildCanonical(
   const wH = Math.hypot((H + 5) * c, 0.8 * (H + 5) * sn);
   const ext = Math.max(3, ...partDefs.map((p) => p.def.torsoExt ?? 0));
   const at = (o: Pt, k: number, j: number): Pt => [o[0] + pdx[0] * k + td[0] * j, o[1] + pdx[1] * k + td[1] * j];
-  const torso: Pt[] = [at(nk, -wT, -3), at(nk, wT, -3), at(hp2, wH - 1, 4), at(hp2, wH, -ext), at(hp2, -wH, -ext), at(hp2, -wH + 1, 4)];
+  // in profile, a chest curve on the facing side and a slight back curve (shoulder blades, waist)
+  const pf = sn * sn;
+  const mid = (f: number): Pt => [nk[0] + (hp2[0] - nk[0]) * f, nk[1] + (hp2[1] - nk[1]) * f];
+  const wAt = (f: number) => wT + (wH - wT) * f;
+  const torso: Pt[] = [
+    at(nk, -wT, -3),
+    at(nk, wT, -3),
+    at(mid(0.32), wAt(0.32) + 3 * pf, 0),
+    at(mid(0.7), wAt(0.7) - 0.5 * pf, 0),
+    at(hp2, wH - 1, 4),
+    at(hp2, wH, -ext),
+    at(hp2, -wH, -ext),
+    at(hp2, -wH + 1, 4),
+    at(mid(0.62), -wAt(0.62) + 1.2 * pf, 0),
+    at(mid(0.22), -wAt(0.22) - 1.6 * pf, 0),
+  ];
   items.push({ prim: mk('shape', torso, 'torso', { role: color('top'), shade: true }), band: BAND.body, depth: 0 });
   const nb = proj(vadd(neck, up, -3)).p;
   const nt = proj(vadd(neck, up, P.neck + 7)).p;

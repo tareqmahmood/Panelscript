@@ -108,37 +108,69 @@ export function face(h: Head, e: FaceParams, kit: EyeKit, mk: Make, gaze: Pt = [
   const mctr = hp(eh, facePt(eh, mx, my));
   const mouthVisible = mctr.c >= FEATURE_MIN_COS || (h.profile > 0.3 && mctr.c > -0.3);
   let mouth = mapFace(eh, [[mx, my]], true)[0]!;
+  // open mouth geometry (face-plane units of r): a D wider than deep, sitting inside the face
+  const smile = clamp(e.mc, -1, 1);
+  const open = e.mo > 0.15;
+  const hw = 0.16 * (1 + 0.3 * e.mo) * (1 + 0.5 * e.mw);
+  const dep = Math.min((0.06 + 0.17 * e.mo) * (smile < 0 ? 0.85 : 1), hw * 1.4);
+  const ty = my - 0.03 - dep * 0.25;
   if (mouthVisible && h.profile > 0.5) {
-    // profile mouth: a short curve or a wedge cut in from the lip notch
+    // profile: a short curve from the lip notch, or a rounded D lying on its side just inside it
     const at = (v: number, inset: number, dy = 0): Pt => {
       const y = v * r;
       const x = h.s * (limbHalf(h, y) + h.profile * profileBump(h, v) * r - inset * r);
       return viewToScreen(h, [x, y + dy * r, 0]);
     };
-    const curl = -e.mc * 0.06 - e.skew * 0.04;
-    if (e.mo > 0.15) {
-      const open = 0.06 + e.mo * 0.16;
-      const pts = [outlinePt(h, my - 0.03, 0.03), at(my + open * 0.35, 0.24 * (1 + 0.4 * e.mw), curl), outlinePt(h, my + open, 0.03)];
-      add(mk('shape', pts, 'face.mouth', { role: 'mouth', weight: 1.0, smooth: false }), 25);
+    const curl = -smile * 0.05 - e.skew * 0.04;
+    if (open) {
+      const d = dep * 0.8;
+      const reach = 0.17 * (1 + 0.3 * e.mw);
+      const pts: Pt[] = [];
+      for (let i = 0; i <= 10; i++) {
+        const t = (i / 10) * Math.PI;
+        const v = ty + d / 2 - (d / 2) * Math.cos(t);
+        pts.push(at(v, 0.04 + reach * Math.sin(t), curl * Math.sin(t) * 0.5));
+      }
+      add(mk('shape', pts, 'face.mouth', { role: 'mouth', weight: 1.0 }), 25);
+      if (smile > 0.3 && e.mo > 0.4) {
+        const tg = [at(ty + d * 0.98, 0.06), at(ty + d * 0.8, 0.1), at(ty + d * 0.9, 0.15)];
+        add(mk('shape', tg, 'face.tongue', { role: 'blush', weight: 0.6 }), 26);
+      }
+      mouth = at(ty + d / 2, 0);
     } else {
-      add(mk('line', [at(my, 0.0), at(my, 0.1, curl * 0.4), at(my, 0.2 * (1 + 0.4 * e.mw), curl)], 'face.mouth', { closed: false, weight: 1.1 }), 25);
+      add(mk('line', [at(my, -0.01), at(my, 0.08, curl * 0.4), at(my, 0.15 * (1 + 0.4 * e.mw), curl)], 'face.mouth', { closed: false, weight: 1.1 }), 25);
+      mouth = at(my, 0);
     }
-    mouth = outlinePt(h, my + e.mo * 0.08);
   } else if (mouthVisible) {
-    const hw = 0.17 * (1 + 0.55 * e.mo) * (1 + 0.5 * e.mw);
-    const corner = (side: number): Pt => [mx + side * hw, my - e.mc * 0.05 - (side === s ? e.skew * 0.09 : 0)];
-    const top: Pt = [mx, my + e.mc * 0.12];
-    let uv: Pt[];
-    let closed = false;
-    if (e.mo > 0.15) {
-      const midY = (corner(1)[1] + top[1]) / 2;
-      const bot = top[1] + e.mo * 0.22;
-      uv = [corner(-1), top, corner(1), ...ellipsePts(mx, midY, hw * 0.92, bot - midY, 8, 20, 160)];
-      closed = true;
-    } else uv = [corner(-1), top, corner(1)];
-    const pts = mapFace(eh, uv, true, 0.01);
-    add(closed ? mk('shape', pts, 'face.mouth', { role: 'mouth', weight: 1.0 }) : mk('line', pts, 'face.mouth', { closed: false, weight: 1.1 }), 25);
-    mouth = mapFace(eh, [[mx, my + e.mo * 0.08]], true)[0]!;
+    const lift = (side: number) => (side === s ? e.skew * 0.08 : 0);
+    if (open) {
+      const cy = (side: number) => ty - smile * 0.03 - lift(side);
+      const topMid = ty + (smile > 0 ? 0.03 : 0.07) * smile;
+      const uv: Pt[] = [[mx - hw, cy(-1)], [mx - hw * 0.5, (cy(-1) + topMid) / 2 + (topMid - ty) * 0.3], [mx, topMid], [mx + hw * 0.5, (cy(1) + topMid) / 2 + (topMid - ty) * 0.3], [mx + hw, cy(1)]];
+      // bottom: a round arc from the right corner back to the left
+      for (let i = 1; i < 12; i++) {
+        const t = (i / 12) * Math.PI;
+        const base = cy(1) + (cy(-1) - cy(1)) * (i / 12);
+        uv.push([mx + hw * Math.cos(t), base + dep * Math.sin(t)]);
+      }
+      add(mk('shape', mapFace(eh, uv, true, 0.01), 'face.mouth', { role: 'mouth', weight: 1.0 }), 25);
+      if (smile > 0.3 && e.mo > 0.4) {
+        const bot = (cy(1) + cy(-1)) / 2 + dep;
+        const tongue = ellipsePts(mx + 0.02 * s, bot - dep * 0.12, hw * 0.5, dep * 0.32, 10, 180, 360);
+        add(mk('shape', mapFace(eh, tongue, true, 0.01), 'face.tongue', { role: 'blush', weight: 0.6 }), 26);
+      } else if (smile < -0.2 && e.mo > 0.4) {
+        const k = dep * 0.22;
+        const teeth: Pt[] = [[mx - hw * 0.72, cy(-1) + k * 0.6], [mx, topMid + k], [mx + hw * 0.72, cy(1) + k * 0.6]];
+        add(mk('line', mapFace(eh, teeth, true, 0.01), 'face.teeth', { closed: false, weight: 0.6 }), 26);
+      }
+      mouth = mapFace(eh, [[mx, ty + dep * 0.5]], true)[0]!;
+    } else {
+      const hwc = 0.17 * (1 + 0.5 * e.mw);
+      const corner = (side: number): Pt => [mx + side * hwc, my - e.mc * 0.05 - lift(side) * 1.1];
+      const uv: Pt[] = [corner(-1), [mx, my + e.mc * 0.12], corner(1)];
+      add(mk('line', mapFace(eh, uv, true, 0.01), 'face.mouth', { closed: false, weight: 1.1 }), 25);
+      mouth = mapFace(eh, [[mx, my]], true)[0]!;
+    }
   }
 
   if (e.blush > 0.05) {

@@ -41,7 +41,7 @@ export function makeHead(cx: number, cy: number, r: number, aspect: number, yaw:
   const as = Math.abs(sn);
   const profile = Math.abs(y) <= 90 ? smoothstep(0.8, 0.985, as) : smoothstep(0.93, 1.0, as);
   const near90 = Math.max(0, 1 - Math.abs(Math.abs(y) - 90) / 45);
-  const eyeYaw = y - Math.sign(y) * 26 * near90 * near90;
+  const eyeYaw = y - Math.sign(y) * 20 * near90 * near90;
   return { cx, cy, r, ry: r * aspect, yaw: y, eyeYaw, pitch, roll, s, profile };
 }
 

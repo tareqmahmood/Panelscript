@@ -1,7 +1,7 @@
 import type { Pt } from '../core/geom.ts';
 import { ellipsePts } from '../core/geom.ts';
 import type { Head, Patch } from './head.ts';
-import { eyeHead, facePt, hp, mapFace, projectPatch, sph, toView, viewToScreen } from './head.ts';
+import { eyeHead, facePt, hp, limbHalf, mapFace, profileBump, projectPatch, sph, toView, viewToScreen } from './head.ts';
 import type { Item, Make } from './items.ts';
 import { BAND } from './items.ts';
 import type { PartSpec, Vec3 } from './types.ts';
@@ -59,7 +59,7 @@ const patchPieces = (c: HeadCtx, patch: Patch, id: string, rank: number, role: s
 // Hairlines as (lon, lat) control points, drawn for the canonical right-facing character
 // (lon + = the character's left side). Mirroring flips the sweep for left-facing views.
 const BUN_EDGE: Patch['edge'] = [
-  [-180, -46], [-150, -40], [-128, -24], [-108, -2], [-92, 9], [-72, 13], [-44, 16], [-16, 23], [13, 26], [40, 18], [70, 13], [92, 9], [108, -2], [128, -24], [150, -40], [180, -46],
+  [-180, -42], [-152, -36], [-130, -16], [-112, 4], [-96, 16], [-74, 22], [-46, 26], [-16, 25], [13, 28], [40, 25], [74, 22], [96, 16], [112, 4], [130, -16], [152, -36], [180, -42],
 ];
 const SHAGGY_EDGE: Patch['edge'] = [
   [-180, -44], [-162, -54], [-144, -42], [-126, -52], [-108, -10], [-92, 0], [-76, 10], [-57, 15], [-43, 29], [-22.5, 20], [-8, 31], [7, 19], [24, 27], [37, 13], [57, 19], [76, 10], [92, 0], [108, -10], [126, -52], [144, -42], [162, -54], [180, -44],
@@ -128,32 +128,31 @@ export const PARTS: Readonly<Record<string, PartDef>> = {
       const lensVis: boolean[] = [];
       for (const side of [-1, 1] as const) {
         const tag = side < 0 ? 'R' : 'L';
-        const base = facePt(h, side * 0.36, 0.08, 0.06);
-        const wrap = side * 10;
-        const n = toView(h, rotY([0, 0, 1], wrap));
-        const cv = toView(h, base);
+        // lens foreshortens with the eye's longitude and is trimmed at the face outline
         const eye = hp(h, facePt(h, side * 0.36, 0.08));
-        const vis = n[2] > 0.1 && cv[2] > 0 && eye.c >= FEATURE_MIN_COS;
+        const cv = toView(h, facePt(h, side * 0.36, 0.08, 0.04));
+        const vis = cv[2] > 0 && eye.c >= FEATURE_MIN_COS;
         lensVis.push(vis);
-        if (vis) {
-          const ring: Pt[] = [];
-          for (let i = 0; i < 18; i++) {
-            const t = (i / 18) * 2 * Math.PI;
-            const lp = vadd(base, rotY([0.2 * h.r * Math.cos(t), 0.19 * h.r * Math.sin(t), 0], wrap));
-            ring.push(viewToScreen(h, toView(h, lp)));
-          }
-          out.push({ prim: mk('line', ring, `glasses.lens.${tag}`, { weight: 0.8 }), rank: 50 });
+        if (!vis) continue;
+        const kx = clamp(eye.c, 0.3, 1);
+        const ring: Vec3[] = [];
+        for (let i = 0; i < 20; i++) {
+          const t = (i / 20) * 2 * Math.PI;
+          const y = cv[1] + 0.19 * h.r * Math.sin(t);
+          let x = cv[0] + 0.2 * h.r * kx * Math.cos(t);
+          const sd = Math.sign(x) || 1;
+          const edge = limbHalf(h, y) + (sd === h.s ? h.profile * profileBump(h, y / h.r) * h.r : 0);
+          if (Math.abs(x) > edge * 0.985) x = sd * edge * 0.985;
+          ring.push([x, y, cv[2]]);
         }
-        // temple arm: lens edge back to the ear, only on the near side when turned
-        const ear = toView(h, sph(h, side * 90, -2, 1.02));
-        if (vis && ear[2] > 0.15 * h.r && Math.abs(Math.sin((h.yaw * Math.PI) / 180)) > 0.35) {
-          const edge = vadd(base, rotY([side * 0.2 * h.r, -0.02 * h.r, 0], wrap));
-          const mid = sph(h, side * 62, 3, 1.03);
+        out.push({ prim: mk('line', ring.map((v) => viewToScreen(h, v)), `glasses.lens.${tag}`, { weight: 0.8 }), rank: 50 });
+        // temple arm: from the lens edge nearest the ear back to the ear, on the near side when turned
+        const earV = toView(c.h, sph(c.h, side * 94, 0, 1.0));
+        if (earV[2] > 0.15 * h.r && Math.abs(Math.sin((h.yaw * Math.PI) / 180)) > 0.35) {
+          const edge = ring.reduce((m, q) => (Math.abs(q[0] - earV[0]) < Math.abs(m[0] - earV[0]) ? q : m));
+          const mid: Vec3 = [(edge[0] + earV[0]) / 2, (edge[1] + earV[1]) / 2 - 0.03 * h.r, Math.max(edge[2], earV[2])];
           out.push({
-            prim: mk('line', [edge, mid, sph(h, side * 90, -2, 1.02)].map((p) => viewToScreen(h, toView(h, p))), `glasses.temple.${tag}`, {
-              closed: false,
-              weight: 0.8,
-            }),
+            prim: mk('line', [edge, mid, earV].map((v) => viewToScreen(h, v)), `glasses.temple.${tag}`, { closed: false, weight: 0.8 }),
             rank: 51,
           });
         }
@@ -222,14 +221,19 @@ export function ears(h: Head, mk: Make): HeadPiece[] {
   const out: HeadPiece[] = [];
   for (const side of [-1, 1] as const) {
     const tag = side < 0 ? 'R' : 'L';
-    const q = hp(h, sph(h, side * 90, -7, 0.97));
-    const rx = 0.14 * h.r;
-    const ry = 0.21 * h.r;
+    const q = hp(h, sph(h, side * 96, -10, 0.97));
     const front = q.d > 0.25 * h.r;
+    // seen from the side the ear is a narrow upright C; from the front it pokes out as a half oval
+    const rx = (front ? 0.1 : 0.13) * h.r;
+    const ry = 0.19 * h.r;
     out.push({ prim: mk('shape', ellipsePts(q.p[0], q.p[1], rx, ry, 14), `ear.${tag}`, { role: 'skin' }), rank: 30, behind: !front, depth: q.d - h.r });
     if (front && q.c > 0.4) {
-      const a0 = h.s > 0 ? 100 : -80;
-      out.push({ prim: mk('line', ellipsePts(q.p[0], q.p[1], rx * 0.5, ry * 0.55, 8, a0, a0 + 180), `ear.${tag}.curl`, { closed: false, weight: 0.6 }), rank: 31 });
+      // a short inner fold on the face side, not a ring (a ring reads as an eye)
+      const a0 = h.s > 0 ? 130 : -50;
+      out.push({
+        prim: mk('line', ellipsePts(q.p[0] + h.s * 0.02 * h.r, q.p[1] + 0.02 * h.r, rx * 0.45, ry * 0.5, 6, a0, a0 + 100), `ear.${tag}.fold`, { closed: false, weight: 0.55 }),
+        rank: 31,
+      });
     }
   }
   return out;

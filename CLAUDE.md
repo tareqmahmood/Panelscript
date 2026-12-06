@@ -46,7 +46,10 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
 
 ## Status
 - M1 done: default style hybrid; styles are a library. Study in `studies/` (Python, throwaway).
-- M2 in progress: Inker + 5 styles done (`src/inker`); rig/views/faces/hair (`src/pencils`) + turnaround pending.
+- M2 done: Inker + 5 styles (`src/inker`), rig/views/faces/hair (`src/pencils`). Proof sheet:
+  `node scripts/dev/turnaround-inked.ts [style]`. Known nits: Rex's moustache hides open mouth in profile,
+  arms raised in profile passes near chin.
+- M3 in progress: parser (`src/script`), then layout + balloons for the 3-panel example.
 - Node 26 runs `.ts` directly (type stripping): erasable syntax only, explicit `.ts` imports.
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npx --no-install tsc --noEmit -p .`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker

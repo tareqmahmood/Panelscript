@@ -21,6 +21,12 @@ export interface LimbPose {
    * screen side, so they read in every view instead of pointing at the reader.
    */
   screen?: { upper: number; lower: number };
+  /**
+   * Profile-view picture-plane angles (rig angles, + = toward the facing side) blended in near
+   * profile, where depth-only motion (crossing, waving past the face) would be invisible.
+   * farHandFront: the far arm's hand draws over the near arm (crossed arms gripping).
+   */
+  side?: { near: { upper: number; lower: number }; far: { upper: number; lower: number }; farHandFront?: boolean };
   hand?: HandShape;
 }
 export type LimbChannel = 'forelimb.primary' | 'forelimb.other' | 'hindlimb';
@@ -66,7 +72,14 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
   },
   'arms crossed': {
     layer: 'gesture',
-    limbs: { 'forelimb.both': { upper: a(14, 7), lower: a(82, -78), hand: 'fist' } },
+    limbs: {
+      'forelimb.both': {
+        upper: a(14, 7),
+        lower: a(82, -78),
+        hand: 'fist',
+        side: { near: { upper: -14, lower: 82 }, far: { upper: 24, lower: 252 }, farHandFront: true },
+      },
+    },
   },
   shrugging: {
     layer: 'gesture',
@@ -75,7 +88,13 @@ export const POSES: Readonly<Record<string, PoseDef>> = {
   },
   waving: {
     layer: 'gesture',
-    limbs: { 'forelimb.primary': { screen: { upper: 112, lower: 168 }, hand: 'open' } },
+    limbs: {
+      'forelimb.primary': {
+        screen: { upper: 112, lower: 168 },
+        side: { near: { upper: 96, lower: 118 }, far: { upper: 96, lower: 118 } },
+        hand: 'open',
+      },
+    },
     add: { 'head.roll': 4 },
   },
 };
