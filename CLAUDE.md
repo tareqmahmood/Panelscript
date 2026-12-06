@@ -45,7 +45,7 @@ npm run dev         serve the playground locally
 Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all randomness from a seeded PRNG.
 
 ## Status
-- M1 done: default style hybrid; styles are a library. Study in `studies/` (Python, throwaway).
+- M1 done: default style hybrid; styles are a library (study removed; see git history).
 - M2 done: Inker + 5 styles (`src/inker`), rig/views/faces/hair (`src/pencils`). Proof sheet:
   `node scripts/dev/turnaround-inked.ts [style]`.
 - M3 done: parser (`src/script`), Letterer (`src/letterer`, Comic Neue OFL as paths), scene/camera
@@ -59,6 +59,6 @@ Conventions: TS strict, ESM, pure functions (script in, SVG out, no DOM), all ra
   `node scripts/render.ts out/x.svg` -> PNG. Typecheck: `npm run typecheck`
 - Gotcha: resvg 2.6.2 crashes on a `clipPath` or `opacity` group lying entirely off-canvas; the Inker
   uses `fill-opacity` and avoids clips. Keep that in mind for `src/render` panel clipping.
-- Design: `docs/design/data-model.md`. Background research: `docs/research/` (not a benchmark).
+- Design: `docs/design/data-model.md`. Cast and description words: `docs/cast.md`.
 
 Full brief and milestones: Instructions.md

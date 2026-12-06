@@ -1,6 +1,6 @@
 # Panelscript data model: styles, rigs, characters, poses, views
 
-Status: **proposal**, not decided. Written after the milestone 1 study (`studies/style_study.py`).
+Status: implemented through milestone 4; kept as the design reference.
 It responds to the owner's new direction: a library of styles and characters, not one house
 style. Quality, consistency and LLM-friendliness still come first.
 

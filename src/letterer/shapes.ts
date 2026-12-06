@@ -166,7 +166,7 @@ export interface TailGeom {
 }
 
 /**
- * Cut a curved wedge tail into a closed outline (prototype: studies/style_study.py balloon()).
+ * Cut a curved wedge tail into a closed outline (from the milestone-1 style study).
  * The tail leaves the balloon close to the edge normal and bends towards the tip.
  */
 export function mergeTail(outline: readonly Pt[], c: Pt, tip: Pt, baseW: number, curved: boolean): Pt[] {

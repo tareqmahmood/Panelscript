@@ -1,6 +1,5 @@
 node_modules/
 dist/
-studies/out/
 *.png
 !docs/**/*.png
 out/

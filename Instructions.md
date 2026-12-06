@@ -40,8 +40,7 @@ one, within validated limits, and a panel may switch style (e.g. a flashback).
 shadow side and tapers at open ends; black ink on warm paper (`#fffdf8` / `#1b1a19`); one spot colour
 per character (teal `#2a9d8f`, mustard `#e2a42b`, ...); Ben-Day halftone dots for shading and sky in a
 small spot palette; dot eyes. Font: to be chosen (a bundled open-licence comic hand, e.g. Comic Neue).
-Exact parameters live in `src/inker/styles` once built; the study is `studies/` (comparison page in
-`studies/out/comparison.html`).
+Exact parameters live in `src/inker/styles.ts`.
 
 Other built-ins carried over from the study: loose ink, retro print, bold flat, clean line.
 
