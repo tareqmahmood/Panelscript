@@ -5,6 +5,8 @@
 Comics written as code. A zero-dependency TypeScript library that turns a short,
 screenplay-like `.panel` script into a finished SVG comic strip.
 
+![Typing the Absolutely Right script into the playground: each Render redraws the strip, a typo shows an error with a did-you-mean fix, and the comic ends on its punchline](docs/img/demo.gif)
+
 ![Absolutely Right](docs/img/absolutely-right.png)
 
 ```
@@ -77,9 +79,9 @@ A place and a time of day (`kitchen, night`); the set, sky and light follow.
 ![Six settings](docs/img/settings.png)
 
 ### Formats
-<img src="docs/img/format-vertical.png" width="360" align="right" alt="Absolutely Right in the vertical format: four 4:5 panels in one column">
+<img src="docs/img/format-mobile.png" width="360" align="right" alt="Absolutely Right in the mobile format: four panels in one 4:5 image">
 
-One script, laid out for where it's posted: `format: vertical` in the script, or
+One script, laid out for where it's posted: `format: mobile` in the script, or
 `--format` / `{ format }`.
 
 - `strip` – one row, 1200 wide (the default)
