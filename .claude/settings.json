@@ -1,5 +1,14 @@
 {
   "permissions": {
-    "ask": ["Bash(npm install:*)", "Bash(npm i:*)", "Bash(npx:*)", "Bash(npm publish:*)"]
+    "ask": [
+      "Bash(npm install:*)",
+      "Bash(npm i:*)",
+      "Bash(npx:*)",
+      "Bash(npm publish:*)"
+    ],
+    "allow": [
+      "Bash(npm view *)",
+      "Bash(npm run typecheck)"
+    ]
   }
 }
