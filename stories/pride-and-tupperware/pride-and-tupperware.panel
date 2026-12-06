@@ -1,0 +1,187 @@
+title: Pride and Tupperware
+style: retro
+
+character grace: short, elderly, skin deep, white puff, round glasses, cardigan, palette red
+
+character arjun: tall, broad, elderly, skin brown, navy turban, grey hair, grey beard, cardigan, palette teal
+
+character sam: short, plus-size, skin light, auburn curly bob, t-shirt, palette mustard
+
+prop casserole height 0.55 grip 18 40:
+  <svg viewBox="0 0 160 80">
+    <rect x="4" y="34" width="22" height="12" rx="5" fill="#2a9d8f"/>
+    <rect x="134" y="34" width="22" height="12" rx="5" fill="#2a9d8f"/>
+    <path d="M18 30 L142 30 L132 74 L28 74 Z" fill="#2a9d8f"/>
+    <path d="M22 30 C40 8 120 8 138 30 Z" fill="#2a9d8f"/>
+    <rect x="68" y="4" width="24" height="10" rx="5" fill="#1f2a44"/>
+    <rect x="18" y="28" width="124" height="6" fill="#f4ead2"/>
+  </svg>
+
+character marmalade: cat, chonky, ginger tabby, green eyes
+
+prop crumble height 0.55 grip 18 40:
+  <svg viewBox="0 0 160 80">
+    <rect x="4" y="38" width="22" height="12" rx="5" fill="#2a9d8f"/>
+    <rect x="134" y="38" width="22" height="12" rx="5" fill="#2a9d8f"/>
+    <path d="M18 34 L142 34 L132 76 L28 76 Z" fill="#2a9d8f"/>
+    <path d="M18 36 C22 20 34 26 40 18 C48 10 58 22 66 14 C76 6 84 20 94 12 C104 6 112 20 122 14 C132 10 140 22 142 36 Z" fill="#dcae52"/>
+    <circle cx="44" cy="28" r="5" fill="#a0522d"/>
+    <circle cx="80" cy="22" r="5" fill="#a0522d"/>
+    <circle cx="112" cy="27" r="5" fill="#a0522d"/>
+    <circle cx="62" cy="31" r="4" fill="#c8553d"/>
+    <circle cx="98" cy="30" r="4" fill="#c8553d"/>
+  </svg>
+
+prop lasagna height 0.6 grip 18 44:
+  <svg viewBox="0 0 160 84">
+    <rect x="4" y="42" width="22" height="12" rx="5" fill="#f4ead2"/>
+    <rect x="134" y="42" width="22" height="12" rx="5" fill="#f4ead2"/>
+    <rect x="22" y="12" width="116" height="10" fill="#dcae52"/>
+    <rect x="22" y="22" width="116" height="9" fill="#c8553d"/>
+    <rect x="22" y="31" width="116" height="9" fill="#dcae52"/>
+    <path d="M22 12 C34 2 46 14 58 6 C70 0 82 14 94 6 C106 0 118 12 138 8 L138 14 L22 14 Z" fill="#dcae52"/>
+    <path d="M18 38 L142 38 L132 80 L28 80 Z" fill="#f4ead2"/>
+    <rect x="30" y="52" width="100" height="8" fill="#2a9d8f"/>
+  </svg>
+
+prop lasagna-tower height 3.6:
+  <svg viewBox="0 0 160 420">
+    <rect x="4" y="378" width="22" height="12" rx="5" fill="#f4ead2"/>
+    <rect x="134" y="378" width="22" height="12" rx="5" fill="#f4ead2"/>
+    <rect x="22" y="372" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="358" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="344" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="330" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="316" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="302" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="288" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="274" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="260" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="246" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="232" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="218" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="204" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="190" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="176" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="162" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="148" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="134" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="120" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="106" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="92" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="78" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="64" width="116" height="14" fill="#dcae52"/>
+    <rect x="22" y="50" width="116" height="14" fill="#c8553d"/>
+    <rect x="22" y="36" width="116" height="14" fill="#dcae52"/>
+    <path d="M22 30 C34 18 46 32 58 22 C70 14 82 30 94 22 C106 14 118 28 138 24 L138 44 L22 44 Z" fill="#dcae52"/>
+    <rect x="72" y="8" width="16" height="26" fill="#2a9d8f"/>
+    <path d="M88 8 L120 14 L88 22 Z" fill="#c8553d"/>
+    <path d="M18 372 L142 372 L132 416 L28 416 Z" fill="#f4ead2"/>
+    <rect x="30" y="388" width="100" height="8" fill="#2a9d8f"/>
+  </svg>
+
+prop cat-in-dish height 0.9:
+  <svg viewBox="0 0 200 120">
+    <path d="M60 30 L66 6 L82 24 Z" fill="#e0913a"/>
+    <path d="M96 24 L110 6 L114 32 Z" fill="#e0913a"/>
+    <ellipse cx="120" cy="62" rx="62" ry="30" fill="#e0913a"/>
+    <circle cx="86" cy="40" r="28" fill="#e0913a"/>
+    <path d="M70 40 C74 46 80 46 84 40" fill="none" stroke="#1f1a17" stroke-width="3"/>
+    <path d="M92 40 C96 46 102 46 106 40" fill="none" stroke="#1f1a17" stroke-width="3"/>
+    <path d="M176 66 C196 60 196 36 178 30" fill="none" stroke="#e0913a" stroke-width="12"/>
+    <path d="M128 36 C136 46 136 56 130 66 L122 66 C128 56 128 46 120 38 Z" fill="#a0522d"/>
+    <path d="M152 36 C160 46 160 56 154 66 L146 66 C152 56 152 46 144 38 Z" fill="#a0522d"/>
+    <path d="M82 50 L90 50 L86 55 Z" fill="#c8553d"/>
+    <rect x="4" y="74" width="26" height="14" rx="6" fill="#2a9d8f"/>
+    <rect x="170" y="74" width="26" height="14" rx="6" fill="#2a9d8f"/>
+    <path d="M18 66 L182 66 L168 116 L32 116 Z" fill="#2a9d8f"/>
+    <rect x="16" y="62" width="168" height="8" fill="#f4ead2"/>
+  </svg>
+
+page: Chapter I: The Loan
+
+panel medium: street, morning
+  caption: "It is a truth universally acknowledged that a dish returned empty is a declaration of war."
+  grace (standing, holding casserole, joyful 0.6, smug 0.4): "Welcome to Elm Close. Do mind the dish."
+  arjun (standing, surprised 0.4, joyful 0.6): "Too kind! I'll return it tomorrow. Washed."
+
+panel medium: street
+  sam (standing, worried 0.6, curious 0.4) whispers: "Washed? As in... empty? Brave."
+  arjun (standing, holding casserole, curious): "Is that... not done?"
+
+panel medium: street
+  sam (standing, shrugging, worried): "Empty is an insult. Full is a debt."
+  arjun (standing, holding casserole, worried)
+
+panel close-up: arjun (holding casserole, horrified)
+  caption: "He had lived there eleven minutes. Already he was in debt."
+
+page: Chapter II: A Crumble
+
+panel medium: street, day
+  caption: "A week later, he returned the dish."
+  arjun (standing, holding crumble, smug 0.6, joyful 0.4): "Your dish, madam. I took the liberty of filling it."
+  grace (standing, surprised 0.6, worried 0.4): "Oh, you really shouldn't have."
+
+panel medium: kitchen, day
+  grace (standing, holding crumble, unimpressed 0.6, curious 0.4): "He grew the rhubarb himself. In one week."
+  marmalade (sitting, curious)
+
+panel close-up: grace (surprised 0.5, horrified 0.5, wide 1): "Oh no. It's delicious."
+
+panel medium: kitchen
+  grace (standing, hands on hips, annoyed): "The insolence."
+  marmalade (loaf, unimpressed)
+
+page: Chapter III: The Lasagna Season
+
+panel medium: street, day
+  caption: "She answered with a lasagna."
+  grace (standing, holding lasagna, smug): "Six layers. Fresh pasta. Merely a snack."
+  arjun (standing, annoyed 0.6, surprised 0.4)
+
+panel medium: street, day
+  caption: "He answered with nine."
+  arjun (standing, holding a large lasagna, smug): "Nine layers. Nine cheeses. Do keep the dish."
+  grace (standing, annoyed 0.7, surprised 0.3)
+
+panel wide: street, dusk, summer
+  caption: "By August, the lasagnas required planning permission."
+  grace (standing, arms crossed, smug)
+  prop lasagna-tower on ground, near grace, size 1.4
+  arjun (standing, arms crossed, smug)
+
+page: Chapter IV: An Intervention
+
+panel medium: street, day, autumn
+  sam (standing, hands on hips, annoyed): "Forty lasagnas this month. I live alone."
+  grace (standing, arms crossed, smug): "Forty-one."
+  arjun (standing, arms crossed, unimpressed)
+
+panel medium: street
+  grace (standing, pointing at arjun, annoyed): "He began it. With a crumble."
+  arjun (arms crossed, annoyed): "She began it. With kindness."
+
+panel close-up: sam (shrugging, worried 0.5, curious 0.5): "Or you could just... eat one. Together."
+
+panel medium: street
+  caption: "Never had so indecent a proposal been made on Elm Close."
+  grace (standing, horrified, wide 1, blush 0.8)
+  arjun (standing, horrified, wide 1, blush 0.8)
+
+page: Chapter V: Persuasion
+
+panel wide: street, dusk, autumn
+  caption: "Then, one October evening, the dish was lost."
+  grace (standing, sad 0.6, worried 0.4): "The dish is lost, sir. We are... even."
+  arjun (standing, surprised 0.5, sad 0.5)
+
+panel close-up: arjun (embarrassed 0.6, joyful 0.4, blush 0.7): "Then might I owe you a dinner? Thursday?"
+
+panel medium: street
+  grace (standing, surprised 0.4, joyful 0.6, blush 0.7): "I shall bring nothing. Not even a salad."
+  arjun (standing, joyful, blush 0.5): "Madam. You are too kind."
+
+panel medium: kitchen, night
+  caption: "Reader, the cat kept the dish."
+  prop cat-in-dish on floor, size 1.8
